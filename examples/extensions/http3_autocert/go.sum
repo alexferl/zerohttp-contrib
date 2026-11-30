@@ -1,5 +1,5 @@
-github.com/alexferl/zerohttp v0.86.0 h1:F0RVPswC2OFo9dZjhmGG7JTWPgi4YF2k+PCo0gk65wQ=
-github.com/alexferl/zerohttp v0.86.0/go.mod h1:xw9kPtRht77tLCKjFVcwnu35LIWncvJLOePn5atj3t8=
+github.com/alexferl/zerohttp v0.98.0 h1:ufqCcTevVgV3IZknG0mAaE7aHvH5ZcJW3GeuNf0WuqU=
+github.com/alexferl/zerohttp v0.98.0/go.mod h1:zaB/DCPe1Cl0wM7eQRF4nE2+vx60jR3A1HiZlJVOw9s=
 github.com/davecgh/go-spew v1.1.1 h1:vj9j/u1bqnvCEfJOwUhtlOARqs3+rkHYY13jYWTU97c=
 github.com/davecgh/go-spew v1.1.1/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/pmezard/go-difflib v1.0.0 h1:4DBwDE0NGyQoBHbLQYPwSUPoCMWR5BEzIk/f1lZbAQM=
