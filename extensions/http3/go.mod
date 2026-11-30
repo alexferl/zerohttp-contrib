@@ -1,9 +1,9 @@
 module github.com/alexferl/zerohttp-contrib/extensions/http3
 
-go 1.25.0
+go 1.26.0
 
 require (
-	github.com/alexferl/zerohttp v0.86.0
+	github.com/alexferl/zerohttp v0.98.0
 	github.com/quic-go/quic-go v0.59.0
 )
 

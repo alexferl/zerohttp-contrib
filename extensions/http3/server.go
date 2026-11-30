@@ -12,8 +12,9 @@ import (
 )
 
 var (
-	_ zhttp3.Server             = (*Server)(nil)
-	_ zhttp3.ServerWithAutocert = (*Server)(nil)
+	_ zhttp3.Server              = (*Server)(nil)
+	_ zhttp3.ServerWithAutocert  = (*Server)(nil)
+	_ zhttp3.ServerWithTLSConfig = (*Server)(nil)
 )
 
 // Server wraps quic-go's http3.Server to implement zerohttp's Server interface.
@@ -44,6 +45,19 @@ func (s *Server) Shutdown(ctx context.Context) error {
 // Close immediately closes the HTTP/3 server.
 func (s *Server) Close() error {
 	return s.Server.Close()
+}
+
+// GetTLSConfig returns the HTTP/3 server's TLS config, or nil if it has none.
+// It implements zerohttp's ServerWithTLSConfig so that TLS settings
+// configured on zerohttp (versions, curves, session tickets) apply to HTTP/3
+// as well as to HTTPS.
+func (s *Server) GetTLSConfig() *tls.Config {
+	return s.TLSConfig
+}
+
+// SetTLSConfig sets the HTTP/3 server's TLS config.
+func (s *Server) SetTLSConfig(cfg *tls.Config) {
+	s.TLSConfig = cfg
 }
 
 // ListenAndServeTLSWithAutocert starts the HTTP/3 server with automatic

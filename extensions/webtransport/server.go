@@ -12,8 +12,9 @@ import (
 )
 
 var (
-	_ zwebtransport.Server             = (*Server)(nil)
-	_ zwebtransport.ServerWithAutocert = (*Server)(nil)
+	_ zwebtransport.Server              = (*Server)(nil)
+	_ zwebtransport.ServerWithAutocert  = (*Server)(nil)
+	_ zwebtransport.ServerWithTLSConfig = (*Server)(nil)
 )
 
 // Server wraps webtransport.Server to implement zerohttp's Server interface.
@@ -48,6 +49,25 @@ func (s *Server) Shutdown(ctx context.Context) error {
 // Close immediately closes the WebTransport server.
 func (s *Server) Close() error {
 	return s.Server.Close()
+}
+
+// GetTLSConfig returns the WebTransport server's TLS config, or nil if it has
+// none. It implements zerohttp's ServerWithTLSConfig so that TLS settings
+// configured on zerohttp (versions, curves, session tickets) apply to
+// WebTransport as well as to HTTPS.
+func (s *Server) GetTLSConfig() *tls.Config {
+	if s.H3 == nil {
+		return nil
+	}
+	return s.H3.TLSConfig
+}
+
+// SetTLSConfig sets the WebTransport server's TLS config.
+func (s *Server) SetTLSConfig(cfg *tls.Config) {
+	if s.H3 == nil {
+		return
+	}
+	s.H3.TLSConfig = cfg
 }
 
 // ListenAndServeTLSWithAutocert starts the WebTransport server with automatic
