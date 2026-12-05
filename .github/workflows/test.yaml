@@ -16,7 +16,7 @@ jobs:
       modules: ${{ steps.find.outputs.modules }}
     steps:
       - name: Fetch Repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Find Go modules
         id: find
@@ -37,10 +37,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - name: Fetch Repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Setup Go
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@v7
         with:
           go-version: ${{ matrix.go-version }}
 
@@ -59,7 +59,7 @@ jobs:
           echo "name=$SANITIZED" >> $GITHUB_OUTPUT
 
       - name: Upload coverage artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: coverage-${{ matrix.os }}-${{ matrix.go-version }}-${{ steps.sanitize.outputs.name }}
           path: ${{ matrix.module }}/coverage.txt
@@ -72,10 +72,10 @@ jobs:
     if: ${{ success() }}
     steps:
       - name: Fetch Repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Download all coverage artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: coverage-ubuntu-latest-1.26.x-*
           path: artifacts
