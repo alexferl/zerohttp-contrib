@@ -8,8 +8,8 @@ require (
 )
 
 require (
-	github.com/andybalholm/brotli v1.2.1 // indirect
-	github.com/klauspost/compress v1.18.5 // indirect
+	github.com/andybalholm/brotli v1.3.0 // indirect
+	github.com/klauspost/compress v1.20.5 // indirect
 )
 
 replace github.com/alexferl/zerohttp-contrib/middleware/compress => ../../../middleware/compress
