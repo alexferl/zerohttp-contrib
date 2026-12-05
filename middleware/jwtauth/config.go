@@ -1,6 +1,7 @@
 package jwtauth
 
 import (
+	"fmt"
 	"strconv"
 
 	"github.com/lestrrat-go/jwx/v3/jwa"
@@ -14,13 +15,13 @@ import (
 // This provides a high-level configuration for the jwx-based JWT middleware.
 // For most use cases, you only need to provide:
 //   - KeySet: The JWK set containing keys for validation (and optionally signing)
-//   - Store: The storage implementation for token revocation
+//   - Storage: The storage implementation for token revocation
 //
 // Example usage:
 //
 //	cfg := jwtauth.Config{
-//	    KeySet:  keySet,  // From jwk.Fetch() or jwk.Import()
-//	    Storage: jwtauth.NewMemoryStorage(),
+//	    KeySet:  keySet,       // From jwk.Fetch() or jwk.Import()
+//	    Storage: redisStorage, // See the package docs for the Redis adapter
 //	}
 //	store := jwtauth.NewTokenStore(cfg)
 type Config struct {
@@ -37,9 +38,9 @@ type Config struct {
 	KeySet jwk.Set
 
 	// Storage is the storage backend for token revocation.
-	// Required. Use storage.NewMemoryStorage() for development/testing,
-	// or use storage.NewRedisStorage() for production (Redis, PostgreSQL, etc.).
-	// The storage is wrapped internally by StorageAdapter.
+	// Required. Use zstorage.NewRedisStorage() for production, or any
+	// implementation of the storage.Storage interface (e.g. an in-memory
+	// stub for tests). The storage is wrapped internally by StorageAdapter.
 	Storage storage.Storage
 
 	// Algorithm specifies the JWT signing algorithm.
@@ -96,19 +97,30 @@ type Config struct {
 	//	}
 	TokenKeyFunc func(claims map[string]any) string
 
-	// KeySelector selects the appropriate key from the KeySet for signing/validation.
-	// Default uses the first key in the set (index 0).
-	// Customize this for multi-key scenarios (e.g., key rotation with kid).
+	// KeySelector selects the key to use for signing or validation.
 	//
-	// Example:
-	//	KeySelector: func(keySet jwk.Set, token any) (jwk.Key, error) {
-	//	    t, ok := token.(jwt.Token)
-	//	    if !ok {
-	//	        return nil, errors.New("invalid token type")
+	// kid is the "kid" (key ID) from the JWS header of the token being
+	// validated. It is empty when the token has no kid, and also when a token
+	// is being generated (there is no token yet). The default selects the key
+	// whose kid matches, falling back to the first key in the set when kid is
+	// empty.
+	//
+	// Customize this for multi-key scenarios, e.g. to choose a signing key per
+	// tenant or to prefer a particular algorithm:
+	//
+	//	KeySelector: func(keySet jwk.Set, kid string) (jwk.Key, error) {
+	//	    if kid != "" {
+	//	        if key, ok := keySet.LookupKeyID(kid); ok {
+	//	            return key, nil
+	//	        }
 	//	    }
-	//	    return jwk.LookupKeyID(keySet, t.KeyID())
+	//	    key, ok := keySet.Key(0)
+	//	    if !ok {
+	//	        return nil, errors.New("key set is empty")
+	//	    }
+	//	    return key, nil
 	//	}
-	KeySelector func(keySet jwk.Set, token any) (jwk.Key, error)
+	KeySelector func(keySet jwk.Set, kid string) (jwk.Key, error)
 }
 
 // DefaultConfig returns a Config with sensible defaults.
@@ -146,11 +158,21 @@ func defaultTokenKeyFunc(claims map[string]any) string {
 	return sub + ":" + strconv.FormatInt(exp, 10)
 }
 
-// defaultKeySelector returns the first key in the set.
-func defaultKeySelector(keySet jwk.Set, _ any) (jwk.Key, error) {
+// defaultKeySelector selects the key matching kid, or the first key in the set
+// when the token has no kid.
+func defaultKeySelector(keySet jwk.Set, kid string) (jwk.Key, error) {
 	if keySet.Len() == 0 {
 		return nil, errNoKeys
 	}
+
+	if kid != "" {
+		key, ok := keySet.LookupKeyID(kid)
+		if !ok {
+			return nil, fmt.Errorf("%w: %q", errKeyNotFound, kid)
+		}
+		return key, nil
+	}
+
 	key, ok := keySet.Key(0)
 	if !ok {
 		return nil, errKeyNotFound

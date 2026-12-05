@@ -92,7 +92,7 @@ func TestDefaultKeySelector(t *testing.T) {
 		err = keySet.AddKey(key)
 		zhtest.AssertNoError(t, err)
 
-		result, err := defaultKeySelector(keySet, nil)
+		result, err := defaultKeySelector(keySet, "")
 		zhtest.AssertNoError(t, err)
 		zhtest.AssertEqual(t, key, result)
 	})
@@ -100,7 +100,7 @@ func TestDefaultKeySelector(t *testing.T) {
 	t.Run("returns error for empty key set", func(t *testing.T) {
 		emptySet := jwk.NewSet()
 
-		result, err := defaultKeySelector(emptySet, nil)
+		result, err := defaultKeySelector(emptySet, "")
 		zhtest.AssertError(t, err)
 		zhtest.AssertEqual(t, errNoKeys, err)
 		zhtest.AssertNil(t, result)
@@ -125,8 +125,43 @@ func TestDefaultKeySelector(t *testing.T) {
 		err = keySet.AddKey(key2)
 		zhtest.AssertNoError(t, err)
 
-		result, err := defaultKeySelector(keySet, nil)
+		result, err := defaultKeySelector(keySet, "")
 		zhtest.AssertNoError(t, err)
 		zhtest.AssertEqual(t, key1, result)
+	})
+
+	t.Run("selects key by kid", func(t *testing.T) {
+		key1, err := jwk.Import([]byte("first-key-at-least-32-bytes-long!"))
+		zhtest.AssertNoError(t, err)
+		err = key1.Set(jwk.KeyIDKey, "key1")
+		zhtest.AssertNoError(t, err)
+
+		key2, err := jwk.Import([]byte("second-key-at-least-32-bytes-long"))
+		zhtest.AssertNoError(t, err)
+		err = key2.Set(jwk.KeyIDKey, "key2")
+		zhtest.AssertNoError(t, err)
+
+		keySet := jwk.NewSet()
+		zhtest.AssertNoError(t, keySet.AddKey(key1))
+		zhtest.AssertNoError(t, keySet.AddKey(key2))
+
+		result, err := defaultKeySelector(keySet, "key2")
+		zhtest.AssertNoError(t, err)
+		zhtest.AssertEqual(t, key2, result)
+	})
+
+	t.Run("returns error for unknown kid", func(t *testing.T) {
+		key, err := jwk.Import([]byte("test-key-at-least-32-bytes-long!"))
+		zhtest.AssertNoError(t, err)
+		err = key.Set(jwk.KeyIDKey, "key1")
+		zhtest.AssertNoError(t, err)
+
+		keySet := jwk.NewSet()
+		zhtest.AssertNoError(t, keySet.AddKey(key))
+
+		result, err := defaultKeySelector(keySet, "missing")
+		zhtest.AssertError(t, err)
+		zhtest.AssertErrorIs(t, err, errKeyNotFound)
+		zhtest.AssertNil(t, result)
 	})
 }

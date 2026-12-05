@@ -7,6 +7,7 @@ import (
 
 	"github.com/lestrrat-go/jwx/v3/jwa"
 	"github.com/lestrrat-go/jwx/v3/jwk"
+	"github.com/lestrrat-go/jwx/v3/jwt"
 
 	"github.com/alexferl/zerohttp/middleware/jwtauth"
 	"github.com/alexferl/zerohttp/storage"
@@ -547,4 +548,165 @@ func TestTokenStore_Close(t *testing.T) {
 
 	err := tokenStore.Close()
 	zhtest.AssertNoError(t, err)
+}
+
+// createKeyWithID imports a symmetric key and assigns it the given kid.
+func createKeyWithID(t *testing.T, secret, kid string) jwk.Key {
+	t.Helper()
+
+	key, err := jwk.Import([]byte(secret))
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertNoError(t, key.Set(jwk.KeyIDKey, kid))
+
+	return key
+}
+
+func TestTokenStore_KeyRotation(t *testing.T) {
+	key1 := createKeyWithID(t, "first-secret-key-at-least-32-bytes!!", "key1")
+	key2 := createKeyWithID(t, "second-secret-key-at-least-32-bytes!", "key2")
+
+	keySet := jwk.NewSet()
+	zhtest.AssertNoError(t, keySet.AddKey(key1))
+	zhtest.AssertNoError(t, keySet.AddKey(key2))
+
+	tokenStore := NewTokenStore(Config{
+		KeySet:    keySet,
+		Algorithm: jwa.HS256(),
+		Storage:   createTestStorage(),
+	})
+
+	ctx := context.Background()
+
+	t.Run("token signed with a rotated key validates", func(t *testing.T) {
+		tok, err := jwt.NewBuilder().
+			Subject("user123").
+			Expiration(time.Now().Add(time.Hour)).
+			Build()
+		zhtest.AssertNoError(t, err)
+
+		signed, err := jwt.Sign(tok, jwt.WithKey(jwa.HS256(), key2))
+		zhtest.AssertNoError(t, err)
+
+		claims, err := tokenStore.Validate(ctx, string(signed))
+		zhtest.AssertNoError(t, err)
+
+		m, ok := claims.(map[string]any)
+		zhtest.AssertTrue(t, ok)
+		zhtest.AssertEqual(t, "user123", m["sub"])
+	})
+
+	t.Run("unknown kid is rejected", func(t *testing.T) {
+		key3 := createKeyWithID(t, "third-secret-key-at-least-32-bytes!!", "key3")
+
+		tok, err := jwt.NewBuilder().
+			Subject("user123").
+			Expiration(time.Now().Add(time.Hour)).
+			Build()
+		zhtest.AssertNoError(t, err)
+
+		signed, err := jwt.Sign(tok, jwt.WithKey(jwa.HS256(), key3))
+		zhtest.AssertNoError(t, err)
+
+		_, err = tokenStore.Validate(ctx, string(signed))
+		zhtest.AssertError(t, err)
+		zhtest.AssertErrorIs(t, err, errKeyNotFound)
+	})
+}
+
+func TestTokenStore_KeySelector(t *testing.T) {
+	key1 := createKeyWithID(t, "first-secret-key-at-least-32-bytes!!", "key1")
+	key2 := createKeyWithID(t, "second-secret-key-at-least-32-bytes!", "key2")
+
+	keySet := jwk.NewSet()
+	zhtest.AssertNoError(t, keySet.AddKey(key1))
+	zhtest.AssertNoError(t, keySet.AddKey(key2))
+
+	var calls int
+	tokenStore := NewTokenStore(Config{
+		KeySet:    keySet,
+		Algorithm: jwa.HS256(),
+		Storage:   createTestStorage(),
+		KeySelector: func(_ jwk.Set, _ string) (jwk.Key, error) {
+			calls++
+			return key2, nil
+		},
+	})
+
+	ctx := context.Background()
+
+	token, err := tokenStore.Generate(ctx, map[string]any{"sub": "user123"}, jwtauth.AccessToken, time.Hour)
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertEqual(t, 1, calls)
+
+	// The token must be signed with the key returned by the selector.
+	_, err = jwt.ParseString(token, jwt.WithKey(jwa.HS256(), key2))
+	zhtest.AssertNoError(t, err)
+
+	// Validation must go through the selector too.
+	_, err = tokenStore.Validate(ctx, token)
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertEqual(t, 2, calls)
+}
+
+func TestTokenStore_ValidateTimes(t *testing.T) {
+	key := createKeyWithID(t, "times-secret-key-at-least-32-bytes!!", "key1")
+
+	keySet := jwk.NewSet()
+	zhtest.AssertNoError(t, keySet.AddKey(key))
+
+	sign := func(t *testing.T, exp, nbf time.Time) string {
+		t.Helper()
+
+		b := jwt.NewBuilder().Subject("user123")
+		if !exp.IsZero() {
+			b = b.Expiration(exp)
+		}
+		if !nbf.IsZero() {
+			b = b.NotBefore(nbf)
+		}
+
+		tok, err := b.Build()
+		zhtest.AssertNoError(t, err)
+
+		signed, err := jwt.Sign(tok, jwt.WithKey(jwa.HS256(), key))
+		zhtest.AssertNoError(t, err)
+
+		return string(signed)
+	}
+
+	newStore := func(validateExpiration, validateNotBefore bool) *TokenStore {
+		return NewTokenStore(Config{
+			KeySet:             keySet,
+			Algorithm:          jwa.HS256(),
+			Storage:            createTestStorage(),
+			ValidateExpiration: validateExpiration,
+			ValidateNotBefore:  validateNotBefore,
+		})
+	}
+
+	ctx := context.Background()
+
+	t.Run("expired token rejected when expiration validation is on", func(t *testing.T) {
+		token := sign(t, time.Now().Add(-time.Hour), time.Time{})
+		_, err := newStore(true, false).Validate(ctx, token)
+		zhtest.AssertErrorIs(t, err, errTokenExpired)
+	})
+
+	t.Run("expired token accepted when expiration validation is off", func(t *testing.T) {
+		token := sign(t, time.Now().Add(-time.Hour), time.Time{})
+		_, err := newStore(false, false).Validate(ctx, token)
+		zhtest.AssertNoError(t, err)
+	})
+
+	t.Run("future nbf rejected when not-before validation is on", func(t *testing.T) {
+		token := sign(t, time.Now().Add(2*time.Hour), time.Now().Add(time.Hour))
+		_, err := newStore(true, true).Validate(ctx, token)
+		zhtest.AssertErrorIs(t, err, errTokenNotYetValid)
+	})
+
+	t.Run("future nbf accepted when not-before validation is off", func(t *testing.T) {
+		token := sign(t, time.Now().Add(2*time.Hour), time.Now().Add(time.Hour))
+		_, err := newStore(true, false).Validate(ctx, token)
+		zhtest.AssertNoError(t, err)
+	})
 }

@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/lestrrat-go/jwx/v3/jwa"
-	"github.com/lestrrat-go/jwx/v3/jwk"
+	"github.com/lestrrat-go/jwx/v3/jws"
 	"github.com/lestrrat-go/jwx/v3/jwt"
 
 	"github.com/alexferl/zerohttp/middleware/jwtauth"
@@ -31,6 +31,15 @@ var (
 
 	// errInvalidAudience is returned when the audience claim doesn't match.
 	errInvalidAudience = errors.New("invalid audience")
+
+	// errTokenExpired is returned when the token's expiration time has passed.
+	errTokenExpired = errors.New("token is expired")
+
+	// errTokenNotYetValid is returned when the token's not-before time is in the future.
+	errTokenNotYetValid = errors.New("token is not valid yet")
+
+	// errNoSignature is returned when a JWS contains no signatures.
+	errNoSignature = errors.New("token contains no signatures")
 )
 
 // TokenStore implements the zerohttp jwtauth.Store interface using
@@ -48,8 +57,8 @@ var (
 // keySet := jwk.NewSet()
 // keySet.AddKey(key)
 //
-// // Create storage (use Redis in production)
-// storage := storage.NewMemoryStorage()
+// // Create storage (Redis in production, or any storage.Storage implementation)
+// storage := zstorage.NewRedisStorage(redisClient)
 //
 // // Create the token store
 //
@@ -123,25 +132,32 @@ func NewTokenStore(cfg Config) *TokenStore {
 // The returned claims are normalized to map[string]any for maximum compatibility
 // with the zerohttp middleware.
 func (s *TokenStore) Validate(_ context.Context, tokenString string) (jwtauth.JWTClaims, error) {
-	// Parse the token with signature verification
-	// We need to use the concrete jwk.Key type for jwt.ParseString
-	jwkKey, err := s.getJWKKey(0)
+	// Read the kid from the JWS header first so KeySelector can choose the
+	// right key (e.g. during key rotation) before the signature is verified.
+	kid, err := keyIDFromToken(tokenString)
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse token header: %w", err)
+	}
+
+	jwkKey, err := s.config.KeySelector(s.config.KeySet, kid)
 	if err != nil {
 		return nil, err
 	}
 
-	parseOptions := []jwt.ParseOption{
+	// Disable jwx's built-in claim validation: it checks exp and nbf together,
+	// which would make ValidateExpiration and ValidateNotBefore impossible to
+	// configure independently. The checks below apply each one on its own.
+	token, err := jwt.ParseString(
+		tokenString,
 		jwt.WithKey(s.config.Algorithm, jwkKey),
-	}
-
-	// Add validation options
-	if s.config.ValidateExpiration {
-		parseOptions = append(parseOptions, jwt.WithValidate(true))
-	}
-
-	token, err := jwt.ParseString(tokenString, parseOptions...)
+		jwt.WithValidate(false),
+	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse token: %w", err)
+	}
+
+	if err := s.validateTimes(token); err != nil {
+		return nil, err
 	}
 
 	// Validate issuer if configured
@@ -284,8 +300,8 @@ func (s *TokenStore) Generate(_ context.Context, claims jwtauth.JWTClaims, token
 		return "", fmt.Errorf("failed to build token: %w", err)
 	}
 
-	// Get the signing key
-	jwkKey, err := s.getJWKKey(0)
+	// Get the signing key. There is no token yet, so kid is empty.
+	jwkKey, err := s.config.KeySelector(s.config.KeySet, "")
 	if err != nil {
 		return "", err
 	}
@@ -372,13 +388,41 @@ func (s *TokenStore) Close() error {
 	return s.adapter.Close()
 }
 
-// getJWKKey retrieves the jwk.Key at the specified index.
-func (s *TokenStore) getJWKKey(idx int) (jwk.Key, error) {
-	key, ok := s.config.KeySet.Key(idx)
-	if !ok {
-		return nil, errKeyNotFound
+// keyIDFromToken returns the "kid" from the first signature of a JWS, or an
+// empty string when the token has no kid.
+func keyIDFromToken(tokenString string) (string, error) {
+	msg, err := jws.Parse([]byte(tokenString))
+	if err != nil {
+		return "", err
 	}
-	return key, nil
+
+	sigs := msg.Signatures()
+	if len(sigs) == 0 {
+		return "", errNoSignature
+	}
+
+	kid, _ := sigs[0].ProtectedHeaders().KeyID()
+	return kid, nil
+}
+
+// validateTimes applies the expiration and not-before checks that are enabled
+// in the config. Each check is applied independently.
+func (s *TokenStore) validateTimes(token jwt.Token) error {
+	now := time.Now()
+
+	if s.config.ValidateExpiration {
+		if exp, ok := token.Expiration(); ok && now.After(exp) {
+			return errTokenExpired
+		}
+	}
+
+	if s.config.ValidateNotBefore {
+		if nbf, ok := token.NotBefore(); ok && now.Before(nbf) {
+			return errTokenNotYetValid
+		}
+	}
+
+	return nil
 }
 
 // calculateTTL calculates the remaining time until token expiration.
