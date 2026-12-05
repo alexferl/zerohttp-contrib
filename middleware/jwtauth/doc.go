@@ -7,6 +7,8 @@
 // Features:
 //   - JWT token validation (RS256, HS256, ES256, EdDSA, etc.)
 //   - JWK/JWKS key fetching and caching
+//   - kid-based key selection for key rotation
+//   - Independent expiration and not-before validation
 //   - Token revocation support using storage.Storage interface
 //   - Configurable token extraction from headers, cookies, or query params
 //
@@ -17,9 +19,8 @@
 // and it's wrapped internally by StorageAdapter for revocation operations.
 //
 // Available storage implementations:
-//   - storage.RedisStorage - Redis-backed storage (production)
-//   - storage.MemoryStorage - In-memory storage (testing only)
-//   - Custom implementations of storage.Storage
+//   - zstorage.RedisStorage - Redis-backed storage (production)
+//   - Custom implementations of storage.Storage (e.g. an in-memory stub for tests)
 //
 // Example usage with Redis:
 //
@@ -55,12 +56,11 @@
 //	}
 //	app.Use(zjwtauth.New(jwtCfg))
 //
-// Example usage with in-memory storage (testing only):
+// Example usage with a custom storage.Storage implementation:
 //
-//	storage := storage.NewMemoryStorage()
 //	cfg := jwtauth.Config{
 //	    KeySet:  keySet,
-//	    Storage: storage,
+//	    Storage: myStorage,
 //	}
 //	tokenStore := jwtauth.NewTokenStore(cfg)
 //
