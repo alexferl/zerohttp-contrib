@@ -1,9 +1,9 @@
 module github.com/alexferl/zerohttp-contrib/extensions/autocert
 
-go 1.26.0
+go 1.27.0
 
 require (
-	github.com/alexferl/zerohttp v0.99.0
+	github.com/alexferl/zerohttp v0.100.0
 	golang.org/x/crypto v0.50.0
 )
 
