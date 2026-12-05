@@ -1,9 +1,9 @@
 module github.com/alexferl/zerohttp-contrib/examples/middleware/jwtauth
 
-go 1.25.0
+go 1.26.0
 
 require (
-	github.com/alexferl/zerohttp v0.86.0
+	github.com/alexferl/zerohttp v0.99.0
 	github.com/alexferl/zerohttp-contrib/middleware/jwtauth v0.7.0
 	github.com/alexferl/zerohttp-contrib/storage v0.2.0
 	github.com/lestrrat-go/jwx/v3 v3.1.0

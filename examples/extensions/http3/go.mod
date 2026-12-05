@@ -3,7 +3,7 @@ module github.com/alexferl/zerohttp-contrib/examples/extensions/http3
 go 1.26.0
 
 require (
-	github.com/alexferl/zerohttp v0.98.0
+	github.com/alexferl/zerohttp v0.99.0
 	github.com/alexferl/zerohttp-contrib/extensions/http3 v0.2.0
 )
 

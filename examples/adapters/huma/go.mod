@@ -1,9 +1,9 @@
 module github.com/alexferl/zerohttp-contrib/examples/adapters/huma
 
-go 1.25.0
+go 1.26.0
 
 require (
-	github.com/alexferl/zerohttp v0.86.0
+	github.com/alexferl/zerohttp v0.99.0
 	github.com/alexferl/zerohttp-contrib/adapters/huma v0.3.0
 	github.com/danielgtaylor/huma/v2 v2.37.3
 )
