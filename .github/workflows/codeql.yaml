@@ -1,0 +1,58 @@
+name: codeql
+
+on:
+  push:
+    branches:
+      - master
+      - main
+  pull_request:
+  schedule:
+    - cron: '27 4 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    permissions:
+      security-events: write
+      packages: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [ 'go' ]
+    steps:
+      - name: Fetch Repository
+        uses: actions/checkout@v7
+
+      - name: Install Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.x'
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: manual
+
+      # go.work replaces zerohttp with a sibling checkout that does not exist in
+      # CI, so remove it and build each module individually.
+      - name: Remove go.work to avoid replace conflicts
+        run: rm go.work go.work.sum 2>/dev/null || true
+
+      - name: Build all modules
+        run: |
+          go build ./...
+          for m in $(find . -mindepth 2 -name go.mod -print0 | xargs -0 -n1 dirname); do
+            echo "==> $m"
+            (cd "$m" && go build ./...)
+          done
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: "/language:${{ matrix.language }}"
