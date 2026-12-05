@@ -431,10 +431,18 @@ func (m *mockRouter) FilesDir(prefix, dir string)                               
 func (m *mockRouter) Static(embedFS embed.FS, distDir string, fallback bool, apiPrefix ...string) {}
 func (m *mockRouter) StaticDir(dir string, fallback bool, apiPrefix ...string)                    {}
 func (m *mockRouter) ServeMux() *http.ServeMux                                                    { return nil }
-func (m *mockRouter) Logger() log.Logger                                                          { return nil }
-func (m *mockRouter) SetLogger(logger log.Logger)                                                 {}
-func (m *mockRouter) Config() zh.Config                                                           { return zh.Config{} }
-func (m *mockRouter) SetConfig(cfg zh.Config)                                                     {}
+
+func (m *mockRouter) Logger() log.Logger          { return nil }
+func (m *mockRouter) SetLogger(logger log.Logger) {}
+func (m *mockRouter) Config() zh.Config           { return zh.Config{} }
+func (m *mockRouter) SetConfig(cfg zh.Config)     {}
+func (m *mockRouter) Routes() []zh.Route          { return nil }
+
+func (m *mockRouter) RoutePattern(method, path string) (string, bool) { return "", false }
+
+func (m *mockRouter) RouteHandler(method, pattern string) (http.Handler, bool) { return nil, false }
+
+func (m *mockRouter) RouteMiddleware(method, pattern string) []zh.MiddlewareFunc { return nil }
 
 func (m *mockRouter) addRoute(method, path string, handler http.Handler) {
 	if m.routes[method] == nil {

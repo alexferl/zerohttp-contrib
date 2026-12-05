@@ -1,9 +1,9 @@
 module github.com/alexferl/zerohttp-contrib/examples/middleware/idempotency
 
-go 1.26.0
+go 1.27.0
 
 require (
-	github.com/alexferl/zerohttp v0.99.0
+	github.com/alexferl/zerohttp v0.100.0
 	github.com/alexferl/zerohttp-contrib/middleware/idempotency v0.4.0
 	github.com/redis/go-redis/v9 v9.18.0
 )
