@@ -3,7 +3,7 @@ module github.com/alexferl/zerohttp-contrib/middleware/jwtauth
 go 1.27.0
 
 require (
-	github.com/alexferl/zerohttp v0.100.0
+	github.com/alexferl/zerohttp v0.102.0
 	github.com/lestrrat-go/jwx/v3 v3.5.1
 )
 
@@ -18,6 +18,6 @@ require (
 	github.com/lestrrat-go/option/v2 v2.0.0 // indirect
 	github.com/segmentio/asm v1.2.1 // indirect
 	github.com/valyala/fastjson v1.6.10 // indirect
-	golang.org/x/crypto v0.60.0 // indirect
+	go.yaml.in/yaml/v3 v3.0.6 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 )

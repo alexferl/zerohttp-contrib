@@ -3,7 +3,7 @@ module github.com/alexferl/zerohttp-contrib/adapters/zerolog
 go 1.27.0
 
 require (
-	github.com/alexferl/zerohttp v0.100.0
+	github.com/alexferl/zerohttp v0.102.0
 	github.com/rs/zerolog v1.35.1
 )
 
