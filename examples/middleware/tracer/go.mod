@@ -1,9 +1,9 @@
 module github.com/alexferl/zerohttp-contrib/examples/middleware/tracer
 
-go 1.25.0
+go 1.26.0
 
 require (
-	github.com/alexferl/zerohttp v0.86.0
+	github.com/alexferl/zerohttp v0.99.0
 	github.com/alexferl/zerohttp-contrib/middleware/tracer v0.3.0
 )
 
