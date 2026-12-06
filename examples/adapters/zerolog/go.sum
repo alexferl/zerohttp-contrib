@@ -1,5 +1,5 @@
-github.com/alexferl/zerohttp v0.102.0 h1:A2IMktrlNhD02uvKVxlLw3xEH7MQWGAOXUbcFminEdw=
-github.com/alexferl/zerohttp v0.102.0/go.mod h1:6vuBFYrLVjQ9ESdY9zc5qq0anzMKd2kFV3eo8mD4ZOY=
+github.com/alexferl/zerohttp v0.103.0 h1:W1GUBQkXfZpKJbyVRqcljWtwUAUg3p4FB8AIpfqJVyQ=
+github.com/alexferl/zerohttp v0.103.0/go.mod h1:6vuBFYrLVjQ9ESdY9zc5qq0anzMKd2kFV3eo8mD4ZOY=
 github.com/mattn/go-colorable v0.1.16 h1:+2YjeAe7xP1OQbZW1jERPWWCDLlNqFNCvjiqGiAt84A=
 github.com/mattn/go-colorable v0.1.16/go.mod h1:6LmQG8QLFO4G5z1gPvYEzlUgJ2wF+stgPZH1UqBm1s8=
 github.com/mattn/go-isatty v0.0.24 h1:tGZZoVgT/KiqK1c8ocVLeDS8BSWMRd47J3Lbz7vsReI=
