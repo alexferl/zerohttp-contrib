@@ -119,6 +119,107 @@ func TestOTelTracer_Start(t *testing.T) {
 	zhtest.AssertEqual(t, "test-span", spans[0].Name)
 }
 
+func TestOTelTracer_Start_AppliesOptionsAndContext(t *testing.T) {
+	exporter := tracetest.NewInMemoryExporter()
+	provider := sdktrace.NewTracerProvider(
+		sdktrace.WithSyncer(exporter),
+	)
+	tracer := NewOTelTracer(provider.Tracer("test"))
+
+	ctx, span := tracer.Start(context.Background(), "test-span",
+		trace.WithAttributes(
+			trace.String("http.method", "GET"),
+			trace.Int("http.status_code", 200),
+		),
+	)
+
+	// The zerohttp span must be available from the returned context.
+	zhtest.AssertNotNil(t, trace.SpanFromContext(ctx))
+	zhtest.AssertNotNil(t, span)
+
+	span.End()
+
+	spans := exporter.GetSpans()
+	zhtest.AssertEqual(t, 1, len(spans))
+	attrs := spans[0].Attributes
+	zhtest.AssertEqual(t, attribute.StringValue("GET"), attrValue(attrs, "http.method"))
+	zhtest.AssertEqual(t, attribute.Int64Value(200), attrValue(attrs, "http.status_code"))
+}
+
+func TestOTelTracer_Start_LinksTraceparent(t *testing.T) {
+	exporter := tracetest.NewInMemoryExporter()
+	provider := sdktrace.NewTracerProvider(
+		sdktrace.WithSyncer(exporter),
+	)
+	tracer := NewOTelTracer(provider.Tracer("test"))
+
+	tc := trace.TraceContext{
+		TraceID: "4bf92f3577b34da6a3ce929d0e0e4736",
+		SpanID:  "00f067aa0ba902b7",
+		Flags:   1,
+	}
+	ctx := trace.ContextWithTraceContext(context.Background(), tc)
+
+	_, span := tracer.Start(ctx, "child")
+	span.End()
+
+	spans := exporter.GetSpans()
+	zhtest.AssertEqual(t, 1, len(spans))
+	zhtest.AssertEqual(t, tc.TraceID, spans[0].SpanContext.TraceID().String())
+	zhtest.AssertTrue(t, spans[0].Parent.IsRemote())
+	zhtest.AssertEqual(t, tc.TraceID, spans[0].Parent.TraceID().String())
+	zhtest.AssertEqual(t, tc.SpanID, spans[0].Parent.SpanID().String())
+	zhtest.AssertTrue(t, spans[0].SpanContext.IsSampled())
+}
+
+func TestOTelTracer_Start_IgnoresInvalidTraceContext(t *testing.T) {
+	exporter := tracetest.NewInMemoryExporter()
+	provider := sdktrace.NewTracerProvider(
+		sdktrace.WithSyncer(exporter),
+	)
+	tracer := NewOTelTracer(provider.Tracer("test"))
+
+	ctx := trace.ContextWithTraceContext(context.Background(), trace.TraceContext{
+		TraceID: "not-hex",
+		SpanID:  "nope",
+	})
+
+	_, span := tracer.Start(ctx, "root")
+	span.End()
+
+	spans := exporter.GetSpans()
+	zhtest.AssertEqual(t, 1, len(spans))
+	zhtest.AssertFalse(t, spans[0].Parent.IsValid())
+}
+
+func TestOTelSpan_RecordError_AppliesOptions(t *testing.T) {
+	exporter := tracetest.NewInMemoryExporter()
+	provider := sdktrace.NewTracerProvider(
+		sdktrace.WithSyncer(exporter),
+	)
+	tracer := NewOTelTracer(provider.Tracer("test"))
+
+	_, span := tracer.Start(context.Background(), "test-span")
+	span.RecordError(errors.New("boom"),
+		trace.WithErrorAttributes(trace.String("error.type", "database")),
+	)
+	span.End()
+
+	spans := exporter.GetSpans()
+	zhtest.AssertEqual(t, 1, len(spans))
+	zhtest.AssertEqual(t, 1, len(spans[0].Events))
+	zhtest.AssertEqual(t, attribute.StringValue("database"), attrValue(spans[0].Events[0].Attributes, "error.type"))
+}
+
+func attrValue(attrs []attribute.KeyValue, key string) attribute.Value {
+	for _, attr := range attrs {
+		if string(attr.Key) == key {
+			return attr.Value
+		}
+	}
+	return attribute.Value{}
+}
+
 func TestOTelSpan_End(t *testing.T) {
 	exporter := tracetest.NewInMemoryExporter()
 	provider := sdktrace.NewTracerProvider(

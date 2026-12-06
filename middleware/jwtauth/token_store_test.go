@@ -674,39 +674,50 @@ func TestTokenStore_ValidateTimes(t *testing.T) {
 		return string(signed)
 	}
 
-	newStore := func(validateExpiration, validateNotBefore bool) *TokenStore {
+	newStore := func(disableExpiration, disableNotBefore bool) *TokenStore {
 		return NewTokenStore(Config{
-			KeySet:             keySet,
-			Algorithm:          jwa.HS256(),
-			Storage:            createTestStorage(),
-			ValidateExpiration: validateExpiration,
-			ValidateNotBefore:  validateNotBefore,
+			KeySet:                      keySet,
+			Algorithm:                   jwa.HS256(),
+			Storage:                     createTestStorage(),
+			DisableExpirationValidation: disableExpiration,
+			DisableNotBeforeValidation:  disableNotBefore,
 		})
 	}
 
 	ctx := context.Background()
 
-	t.Run("expired token rejected when expiration validation is on", func(t *testing.T) {
+	t.Run("expired token rejected by default", func(t *testing.T) {
 		token := sign(t, time.Now().Add(-time.Hour), time.Time{})
-		_, err := newStore(true, false).Validate(ctx, token)
+		_, err := newStore(false, false).Validate(ctx, token)
 		zhtest.AssertErrorIs(t, err, errTokenExpired)
 	})
 
-	t.Run("expired token accepted when expiration validation is off", func(t *testing.T) {
+	t.Run("expired token rejected with the documented literal config", func(t *testing.T) {
 		token := sign(t, time.Now().Add(-time.Hour), time.Time{})
-		_, err := newStore(false, false).Validate(ctx, token)
+		store := NewTokenStore(Config{
+			KeySet:    keySet,
+			Algorithm: jwa.HS256(),
+			Storage:   createTestStorage(),
+		})
+		_, err := store.Validate(ctx, token)
+		zhtest.AssertErrorIs(t, err, errTokenExpired)
+	})
+
+	t.Run("expired token accepted when expiration validation is disabled", func(t *testing.T) {
+		token := sign(t, time.Now().Add(-time.Hour), time.Time{})
+		_, err := newStore(true, false).Validate(ctx, token)
 		zhtest.AssertNoError(t, err)
 	})
 
-	t.Run("future nbf rejected when not-before validation is on", func(t *testing.T) {
+	t.Run("future nbf rejected by default", func(t *testing.T) {
 		token := sign(t, time.Now().Add(2*time.Hour), time.Now().Add(time.Hour))
-		_, err := newStore(true, true).Validate(ctx, token)
+		_, err := newStore(false, false).Validate(ctx, token)
 		zhtest.AssertErrorIs(t, err, errTokenNotYetValid)
 	})
 
-	t.Run("future nbf accepted when not-before validation is off", func(t *testing.T) {
+	t.Run("future nbf accepted when not-before validation is disabled", func(t *testing.T) {
 		token := sign(t, time.Now().Add(2*time.Hour), time.Now().Add(time.Hour))
-		_, err := newStore(true, false).Validate(ctx, token)
+		_, err := newStore(false, true).Validate(ctx, token)
 		zhtest.AssertNoError(t, err)
 	})
 }

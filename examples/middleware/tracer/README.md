@@ -74,7 +74,7 @@ curl http://localhost:8080/error
 
 Then view traces at http://localhost:16686
 
-Select `zerohttp-jaeger-example` from the Service dropdown.
+Select `zerohttp-example` from the Service dropdown.
 
 ## Cleanup
 

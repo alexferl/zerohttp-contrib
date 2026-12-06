@@ -18,5 +18,10 @@
 !Makefile
 !README.md
 
+# Example static assets (served at runtime; certificates are generated locally)
+!*.html
+!*.css
+!*.js
+
 # ...even if they are in subdirectories
 !*/

@@ -37,7 +37,13 @@ func New(h3Server *http3.Server) *Server {
 }
 
 // ListenAndServeTLS starts the WebTransport server with the provided certificate and key.
+//
+// When no certificate files are given, the server is started with its existing
+// TLSConfig, which must already contain a certificate source.
 func (s *Server) ListenAndServeTLS(certFile, keyFile string) error {
+	if certFile == "" && keyFile == "" {
+		return s.Server.ListenAndServe()
+	}
 	return s.Server.ListenAndServeTLS(certFile, keyFile)
 }
 

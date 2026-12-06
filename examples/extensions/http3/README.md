@@ -51,10 +51,10 @@ go run github.com/quic-go/quic-go/example/client@latest https://localhost:8443
 
 ## How It Works
 
-zerohttp provides a `config.HTTP3Server` interface that any HTTP/3 implementation can satisfy:
+zerohttp provides an `http3.Server` interface that any HTTP/3 implementation can satisfy:
 
 ```go
-type HTTP3Server interface {
+type Server interface {
     ListenAndServeTLS(certFile, keyFile string) error
     Shutdown(ctx context.Context) error
     Close() error
@@ -69,4 +69,4 @@ This allows you to inject [quic-go/http3](https://github.com/quic-go/quic-go) or
 - You can run HTTP/3 alongside HTTP/1 and HTTP/2 on the same port (QUIC handles this)
 - The zerohttp `Shutdown()` method will gracefully shut down all servers including HTTP/3
 - The `SetHTTP3Server()` method allows injecting the HTTP/3 server after creating the zerohttp instance
-- Implement `HTTP3ServerWithAutocert` for automatic Let's Encrypt certificate support
+- Implement `http3.ServerWithAutocert` for automatic Let's Encrypt certificate support

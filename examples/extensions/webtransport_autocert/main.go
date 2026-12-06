@@ -63,7 +63,7 @@ func main() {
 	}))
 
 	// WebTransport endpoint - register CONNECT handler
-	app.CONNECT("/webtransport", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
+	app.CONNECT("/wt", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
 		sess, err := wtServer.Upgrade(w, r)
 		if err != nil {
 			return err

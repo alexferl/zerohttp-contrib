@@ -3,6 +3,7 @@ package webtransport
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"net/http"
 	"testing"
 	"time"
@@ -50,6 +51,25 @@ func TestNew_NilH3Server(t *testing.T) {
 	zhtest.AssertPanic(t, func() {
 		New(nil)
 	})
+}
+
+func TestListenAndServeTLS_EmptyPathsUsesTLSConfig(t *testing.T) {
+	h3Server := &http3.Server{
+		Addr:      ":0",
+		Handler:   http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}),
+		TLSConfig: &tls.Config{MinVersion: tls.VersionTLS13},
+	}
+	s := New(h3Server)
+
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		_ = s.Close()
+	}()
+
+	// With no certificate files the server must serve with its TLSConfig
+	// instead of trying to load empty paths.
+	err := s.ListenAndServeTLS("", "")
+	zhtest.AssertTrue(t, err == nil || errors.Is(err, http.ErrServerClosed) || errors.Is(err, context.Canceled))
 }
 
 func TestServer_ImplementsInterfaces(t *testing.T) {

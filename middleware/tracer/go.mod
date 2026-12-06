@@ -3,7 +3,7 @@ module github.com/alexferl/zerohttp-contrib/middleware/tracer
 go 1.27.0
 
 require (
-	github.com/alexferl/zerohttp v1.0.1
+	github.com/alexferl/zerohttp v1.0.2
 	go.opentelemetry.io/otel v1.48.0
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc v1.48.0
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp v1.48.0

@@ -13,7 +13,7 @@ This example demonstrates a WebTransport server with HTTP/3 using quic-go.
 Generate self-signed certificates for localhost:
 
 ```bash
-mkcert localhost
+mkcert localhost 127.0.0.1 ::1
 ```
 
 Or use any other tool to generate `localhost+2.pem` and `localhost+2-key.pem`.

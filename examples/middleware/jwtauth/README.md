@@ -105,7 +105,7 @@ curl -H "Authorization: Bearer $ACCESS_TOKEN" \
 
 Expected response:
 ```json
-{"error":"Invalid Token","detail":"The provided token is invalid or has expired"}
+{"title":"Invalid Token","status":401,"detail":"The provided token is invalid or has expired"}
 ```
 
 ### Logout (revoke refresh token)
@@ -126,7 +126,7 @@ curl -X POST http://localhost:8080/auth/refresh \
 
 Expected response:
 ```json
-{"error":"Token Revoked","detail":"token has been revoked"}
+{"title":"Token Revoked","status":401,"detail":"token has been revoked"}
 ```
 
 ### Access without token (fails)
@@ -137,7 +137,7 @@ curl http://localhost:8080/api/profile
 
 Expected response:
 ```json
-{"error":"Missing Authorization Token","detail":"Request is missing the Authorization header with Bearer token"}
+{"title":"Missing Authorization Token","status":401,"detail":"Request is missing the Authorization header with Bearer token"}
 ```
 
 ### View revoked tokens in Redis

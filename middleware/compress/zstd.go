@@ -30,26 +30,27 @@ func (e ZstdEncoder) Encoding() string {
 }
 
 // ZstdProvider implements compress.Provider for Zstd.
-// Use this with middleware.Compress to enable Zstd compression:
+// Use this with zcompress.New to enable Zstd compression:
 //
-//	app.Use(middleware.Compress(compress.Config{
-//	    Algorithms: []compress.Algorithm{"zstd", compress.Gzip},
-//	    Providers:  []compress.Provider{compress.ZstdProvider{}},
+//	app.Use(zcompress.New(zcompress.Config{
+//	    Algorithms: []zcompress.Algorithm{"zstd", zcompress.Gzip},
+//	    Providers:  []zcompress.Provider{compress.ZstdProvider{}},
 //	}))
 //
 // To specify a custom compression level:
 //
-//	app.Use(middleware.Compress(compress.Config{
-//	    Algorithms: []compress.Algorithm{"zstd"},
-//	    Providers: []compress.Provider{
+//	app.Use(zcompress.New(zcompress.Config{
+//	    Algorithms: []zcompress.Algorithm{"zstd"},
+//	    Providers: []zcompress.Provider{
 //	        compress.ZstdProvider{Level: zstd.SpeedBestCompression},
 //	    },
 //	}))
 type ZstdProvider struct {
 	// Level is the zstd compression level to use.
 	// If zero, uses zstd.SpeedDefault.
-	// Valid values: zstd.SpeedFastest, zstd.SpeedDefault, zstd.SpeedBetterCompression, zstd.SpeedBestCompression
-	// or any value from 1 (SpeedFastest) to 22 (SpeedBestCompression).
+	// Valid values: zstd.SpeedFastest, zstd.SpeedDefault,
+	// zstd.SpeedBetterCompression, zstd.SpeedBestCompression. Other
+	// zstd.EncoderLevel values are rejected by the encoder.
 	Level zstd.EncoderLevel
 }
 
