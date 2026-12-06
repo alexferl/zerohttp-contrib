@@ -8,7 +8,6 @@ import (
 
 	zh "github.com/alexferl/zerohttp"
 	contribRatelimit "github.com/alexferl/zerohttp-contrib/middleware/ratelimit"
-	"github.com/alexferl/zerohttp/config"
 	zratelimit "github.com/alexferl/zerohttp/middleware/ratelimit"
 	"github.com/redis/go-redis/v9"
 )
@@ -41,7 +40,7 @@ func main() {
 		Store:          store,
 		Rate:           rate,
 		Window:         window,
-		IncludeHeaders: config.Bool(true),
+		IncludeHeaders: new(true),
 	}))
 
 	app.GET("/", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {

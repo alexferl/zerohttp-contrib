@@ -9,7 +9,6 @@ import (
 
 	zh "github.com/alexferl/zerohttp"
 	"github.com/alexferl/zerohttp-contrib/middleware/cache"
-	"github.com/alexferl/zerohttp/config"
 	"github.com/alexferl/zerohttp/httpx"
 	zcache "github.com/alexferl/zerohttp/middleware/cache"
 	"github.com/redis/go-redis/v9"
@@ -49,8 +48,8 @@ func main() {
 		zcache.New(zcache.Config{
 			CacheControl: "public, max-age=30",
 			DefaultTTL:   30 * time.Second,
-			ETag:         config.Bool(true),
-			LastModified: config.Bool(true),
+			ETag:         new(true),
+			LastModified: new(true),
 			Store:        cacheStore,
 		}),
 	)
@@ -70,7 +69,7 @@ func main() {
 		zcache.New(zcache.Config{
 			CacheControl: "private, max-age=60",
 			DefaultTTL:   time.Minute,
-			ETag:         config.Bool(true),
+			ETag:         new(true),
 			Vary:         []string{httpx.HeaderAccept, httpx.HeaderAcceptEncoding},
 			Store:        cacheStore,
 		}),
