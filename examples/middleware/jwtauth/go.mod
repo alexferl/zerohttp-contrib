@@ -4,8 +4,8 @@ go 1.27.0
 
 require (
 	github.com/alexferl/zerohttp v1.0.2
-	github.com/alexferl/zerohttp-contrib/middleware/jwtauth v0.9.0
-	github.com/alexferl/zerohttp-contrib/storage v0.2.0
+	github.com/alexferl/zerohttp-contrib/middleware/jwtauth v1.0.1
+	github.com/alexferl/zerohttp-contrib/storage v1.0.1
 	github.com/lestrrat-go/jwx/v3 v3.5.1
 	github.com/redis/go-redis/v9 v9.24.1
 )
@@ -14,7 +14,6 @@ require (
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/decred/dcrd/dcrec/secp256k1/v4 v4.4.1 // indirect
 	github.com/goccy/go-json v0.12.0 // indirect
-	github.com/klauspost/cpuid/v2 v2.4.2 // indirect
 	github.com/lestrrat-go/blackmagic v1.0.4 // indirect
 	github.com/lestrrat-go/dsig v1.5.0 // indirect
 	github.com/lestrrat-go/dsig-secp256k1 v1.0.0 // indirect

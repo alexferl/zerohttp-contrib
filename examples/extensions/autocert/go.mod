@@ -4,7 +4,7 @@ go 1.27.0
 
 require (
 	github.com/alexferl/zerohttp v1.0.2
-	github.com/alexferl/zerohttp-contrib/extensions/autocert v0.2.0
+	github.com/alexferl/zerohttp-contrib/extensions/autocert v1.0.1
 	golang.org/x/crypto v0.60.0
 )
 

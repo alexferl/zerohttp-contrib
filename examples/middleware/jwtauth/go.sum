@@ -1,7 +1,7 @@
 github.com/alexferl/zerohttp v1.0.2 h1:REWPT3P23cXfA/m2IGBCW3/BGyTfs0cL7YW3PoJ79H0=
 github.com/alexferl/zerohttp v1.0.2/go.mod h1:6vuBFYrLVjQ9ESdY9zc5qq0anzMKd2kFV3eo8mD4ZOY=
-github.com/alexferl/zerohttp-contrib/storage v0.2.0 h1:rQIfz15Lsn5oiRh+4GeOAsKcJxuDEWTCnl3vzZEJhsI=
-github.com/alexferl/zerohttp-contrib/storage v0.2.0/go.mod h1:BJwDpilI5TFG7TtZNdcBfvGt2qtEUJCSQmf3mhv4Zgs=
+github.com/alexferl/zerohttp-contrib/storage v1.0.1 h1:+qTFoobg5kaobBn8vCXF0yZZl9DRAJhbzAC3y78chC4=
+github.com/alexferl/zerohttp-contrib/storage v1.0.1/go.mod h1:QO53Ke8YNsXX5dya/eNx1ybZTQNgIqylB2X2015L0PI=
 github.com/bsm/ginkgo/v2 v2.12.0 h1:Ny8MWAHyOepLGlLKYmXG4IEkioBysk6GpaRTLC8zwWs=
 github.com/bsm/ginkgo/v2 v2.12.0/go.mod h1:SwYbGRRDovPVboqFv0tPTcG1sN61LM1Z4ARdbAV9g4c=
 github.com/bsm/gomega v1.27.10 h1:yeMWxP2pV2fG3FgAODIY8EiRE3dy0aeFYt4l7wh6yKA=

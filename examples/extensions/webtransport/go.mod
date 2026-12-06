@@ -4,7 +4,7 @@ go 1.27.0
 
 require (
 	github.com/alexferl/zerohttp v1.0.2
-	github.com/alexferl/zerohttp-contrib/extensions/webtransport v0.3.0
+	github.com/alexferl/zerohttp-contrib/extensions/webtransport v1.0.1
 	github.com/quic-go/quic-go v0.66.0
 	github.com/quic-go/webtransport-go v0.14.0
 )

@@ -4,7 +4,7 @@ go 1.27.0
 
 require (
 	github.com/alexferl/zerohttp v1.0.2
-	github.com/alexferl/zerohttp-contrib/middleware/idempotency v0.4.0
+	github.com/alexferl/zerohttp-contrib/middleware/idempotency v1.0.1
 	github.com/redis/go-redis/v9 v9.24.1
 )
 
