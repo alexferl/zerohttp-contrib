@@ -50,6 +50,7 @@ type cacheRecord struct {
 	ETag         string              `json:"etag"`
 	LastModified time.Time           `json:"last_modified"`
 	VaryHeaders  map[string]string   `json:"vary_headers"`
+	StoredAt     time.Time           `json:"stored_at"`
 }
 
 // NewRedisStore creates a new Redis-backed cache store.
@@ -107,6 +108,7 @@ func (s *RedisStore) Get(ctx context.Context, key string) (cache.Record, bool, e
 		ETag:         record.ETag,
 		LastModified: record.LastModified,
 		VaryHeaders:  record.VaryHeaders,
+		StoredAt:     record.StoredAt,
 	}, true, nil
 }
 
@@ -120,6 +122,7 @@ func (s *RedisStore) Set(ctx context.Context, key string, record cache.Record, t
 		ETag:         record.ETag,
 		LastModified: record.LastModified,
 		VaryHeaders:  record.VaryHeaders,
+		StoredAt:     record.StoredAt,
 	}
 
 	data, err := json.Marshal(redisRecord)

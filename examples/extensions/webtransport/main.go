@@ -38,15 +38,15 @@ func main() {
 		Handler: app,
 	}
 
-	// Create WebTransport server (using underlying type for full control)
-	wtServer := &webtransport.Server{
-		H3:          h3,
-		CheckOrigin: func(r *http.Request) bool { return true },
-	}
+	// Create WebTransport server. The same instance must be handed to zerohttp
+	// and used for Upgrade: webtransport-go keeps the QUIC connection to
+	// session-manager mapping per server instance.
+	wtServer := zcwt.New(h3)
+	wtServer.CheckOrigin = func(r *http.Request) bool { return true }
 
 	// Configure HTTP/3 server for WebTransport
 	webtransport.ConfigureHTTP3Server(h3)
-	app.SetWebTransportServer(zcwt.New(h3))
+	app.SetWebTransportServer(wtServer)
 
 	app.GET("/", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
 		w.Header().Add(httpx.HeaderAltSvc, `h3=":8443"; ma=86400`)

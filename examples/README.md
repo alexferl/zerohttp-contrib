@@ -64,7 +64,7 @@ import (
 )
 
 logger := zclog.NewConsole()
-app := zh.New(config.Config{Logger: logger})
+app := zh.New(zh.Config{Logger: logger})
 ```
 
 ### Using an Extension
@@ -75,23 +75,38 @@ import (
     zcws "github.com/alexferl/zerohttp-contrib/extensions/websocket"
 )
 
-server := zcws.NewServer(app)
-server.Start()
+app := zh.New(zh.Config{
+    Extensions: zh.ExtensionsConfig{
+        WebSocketUpgrader: zcws.NewUpgrader(nil),
+    },
+})
 ```
 
 ### Using Middleware with External Store
 
 ```go
 import (
-    "github.com/alexferl/zerohttp/middleware"
+    "time"
+
+    zh "github.com/alexferl/zerohttp"
+    zratelimit "github.com/alexferl/zerohttp/middleware/ratelimit"
     "github.com/alexferl/zerohttp-contrib/middleware/ratelimit"
     "github.com/redis/go-redis/v9"
 )
 
 client := redis.NewClient(&redis.Options{Addr: "localhost:6379"})
-store := ratelimit.NewRedisStore(client, config.TokenBucket, time.Minute, 100)
+store := ratelimit.NewRedisStore(client, ratelimit.RedisStoreConfig{
+    Algorithm: zratelimit.TokenBucket,
+    Window:    time.Minute,
+    Rate:      100,
+})
 
-app.Use(middleware.RateLimit(config.RateLimitConfig{Store: store}))
+app := zh.New()
+app.Use(zratelimit.New(zratelimit.Config{
+    Store:  store,
+    Rate:   100,
+    Window: time.Minute,
+}))
 ```
 
 See individual example directories for complete, runnable code.

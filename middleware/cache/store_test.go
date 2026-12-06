@@ -2,6 +2,7 @@ package cache
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"testing"
@@ -108,7 +109,7 @@ func TestRedisStore_Get(t *testing.T) {
 
 	t.Run("cache hit", func(t *testing.T) {
 		// Valid JSON cache record
-		jsonData := `{"status_code":200,"headers":{"Content-Type":["application/json"]},"body":"eyJoZWxsbyI6IndvcmxkIn0=","etag":"\"abc123\"","last_modified":"2024-01-01T00:00:00Z","vary_headers":{"Accept":"application/json"}}`
+		jsonData := `{"status_code":200,"headers":{"Content-Type":["application/json"]},"body":"eyJoZWxsbyI6IndvcmxkIn0=","etag":"\"abc123\"","last_modified":"2024-01-01T00:00:00Z","vary_headers":{"Accept":"application/json"},"stored_at":"2024-01-01T00:00:05Z"}`
 
 		mockClient := &mockRedisClient{
 			getFunc: func(ctx context.Context, key string) *redis.StringCmd {
@@ -123,6 +124,7 @@ func TestRedisStore_Get(t *testing.T) {
 		zhtest.AssertTrue(t, found)
 		zhtest.AssertEqual(t, http.StatusOK, record.StatusCode)
 		zhtest.AssertDeepEqual(t, map[string][]string{"Content-Type": {"application/json"}}, record.Headers)
+		zhtest.AssertEqual(t, time.Date(2024, 1, 1, 0, 0, 5, 0, time.UTC), record.StoredAt)
 	})
 
 	t.Run("redis error", func(t *testing.T) {
@@ -176,11 +178,13 @@ func TestRedisStore_Set(t *testing.T) {
 		}
 
 		store := NewRedisStore(mockClient, RedisStoreConfig{KeyPrefix: "test"})
+		storedAt := time.Date(2024, 1, 1, 0, 0, 5, 0, time.UTC)
 		record := cache.Record{
 			StatusCode: http.StatusOK,
 			Headers:    map[string][]string{"Content-Type": {"application/json"}},
 			Body:       []byte(`{"hello":"world"}`),
 			ETag:       `"abc123"`,
+			StoredAt:   storedAt,
 		}
 
 		err := store.Set(ctx, "test-key", record, 30*time.Second)
@@ -188,8 +192,12 @@ func TestRedisStore_Set(t *testing.T) {
 		zhtest.AssertNoError(t, err)
 		zhtest.AssertEqual(t, "test:test-key", capturedKey)
 		zhtest.AssertEqual(t, 30*time.Second, capturedTTL)
-		// Verify the value is valid JSON
-		zhtest.AssertNotNil(t, capturedValue)
+
+		data, ok := capturedValue.([]byte)
+		zhtest.AssertTrue(t, ok)
+		var persisted cacheRecord
+		zhtest.AssertNoError(t, json.Unmarshal(data, &persisted))
+		zhtest.AssertEqual(t, storedAt, persisted.StoredAt)
 	})
 
 	t.Run("redis error", func(t *testing.T) {

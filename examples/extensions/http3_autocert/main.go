@@ -39,14 +39,6 @@ func main() {
 		},
 	)
 
-	// Add Alt-Svc header to advertise HTTP/3 support
-	app.Use(func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Add(httpx.HeaderAltSvc, `h3=":443"; ma=86400`)
-			next.ServeHTTP(w, r)
-		})
-	})
-
 	// Add routes
 	app.GET("/", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
 		w.Header().Set(httpx.HeaderContentType, httpx.MIMETextPlain)
@@ -62,6 +54,6 @@ func main() {
 	// This starts:
 	// - HTTP server on :80 (for ACME challenges and redirects)
 	// - HTTPS server on :443 (HTTP/1 and HTTP/2 with AutoTLS)
-	// - HTTP/3 server on :443 (if HTTP3Server implements HTTP3ServerWithAutocert)
+	// - HTTP/3 server on :443 (if the HTTP/3 server implements http3.ServerWithAutocert)
 	log.Fatal(app.StartAutoTLS())
 }

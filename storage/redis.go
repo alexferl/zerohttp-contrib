@@ -111,9 +111,12 @@ func (s *RedisStorage) Delete(ctx context.Context, key string) error {
 
 // Lock acquires an exclusive lock for the given key using Redis SET NX.
 // Returns true if the lock was acquired, false if already locked.
-// The lock automatically expires after the configured lockTTL to prevent deadlocks.
+// A non-positive ttl uses the configured LockTTL (default 30 seconds).
 // This implements the storage.Locker interface.
 func (s *RedisStorage) Lock(ctx context.Context, key string, ttl time.Duration) (bool, error) {
+	if ttl <= 0 {
+		ttl = s.lockTTL
+	}
 	lockKey := s.makeLockKey(key)
 	cmd := s.client.SetArgs(ctx, lockKey, "1", redis.SetArgs{
 		Mode: "NX",
@@ -133,6 +136,11 @@ func (s *RedisStorage) Lock(ctx context.Context, key string, ttl time.Duration) 
 
 // Unlock releases the lock for the given key.
 // Returns an error if the unlock operation fails.
+//
+// Note: zerohttp's storage.Locker interface does not pass the lock token to
+// Unlock, so ownership cannot be verified here. Callers must use a key that is
+// unique to the lock holder (for example an idempotency key) and must not rely
+// on Unlock after the TTL may have expired.
 // This implements the storage.Locker interface.
 func (s *RedisStorage) Unlock(ctx context.Context, key string) error {
 	lockKey := s.makeLockKey(key)

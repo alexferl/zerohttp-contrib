@@ -88,6 +88,30 @@ func TestLogger_Error(t *testing.T) {
 	zhtest.AssertTrue(t, strings.Contains(output, `"level":"error"`))
 }
 
+func TestLogger_ErrorFieldUsesKey(t *testing.T) {
+	var buf bytes.Buffer
+	logger := New(zerolog.New(&buf))
+
+	logger.Error("failed", log.F("db_err", errors.New("boom")))
+
+	var result map[string]any
+	zhtest.AssertNoError(t, json.Unmarshal(buf.Bytes(), &result))
+	zhtest.AssertEqual(t, "boom", result["db_err"])
+	_, hasDefaultKey := result["error"]
+	zhtest.AssertFalse(t, hasDefaultKey)
+}
+
+func TestLogger_WithFieldsErrorUsesMessage(t *testing.T) {
+	var buf bytes.Buffer
+	logger := New(zerolog.New(&buf))
+
+	logger.WithFields(log.F("db_err", errors.New("boom"))).Info("test message")
+
+	var result map[string]any
+	zhtest.AssertNoError(t, json.Unmarshal(buf.Bytes(), &result))
+	zhtest.AssertEqual(t, "boom", result["db_err"])
+}
+
 func TestLogger_Panic(t *testing.T) {
 	var buf bytes.Buffer
 	zl := zerolog.New(&buf)

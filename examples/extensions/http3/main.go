@@ -22,14 +22,6 @@ func main() {
 		},
 	)
 
-	// Add Alt-Svc header middleware to advertise HTTP/3
-	app.Use(func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Add(httpx.HeaderAltSvc, `h3=":8443"; ma=86400`)
-			next.ServeHTTP(w, r)
-		})
-	})
-
 	app.GET("/", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
 		w.Header().Set(httpx.HeaderContentType, httpx.MIMETextPlain)
 		_, err := w.Write([]byte("Hello over HTTP/3!\n"))

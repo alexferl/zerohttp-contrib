@@ -93,6 +93,12 @@ func (l *Logger) Fatal(msg string, fields ...log.Field) {
 func (l *Logger) WithFields(fields ...log.Field) log.Logger {
 	ctx := l.logger.With()
 	for _, field := range fields {
+		// Interface would JSON-marshal an error to {}; log its message under
+		// the field's own key instead.
+		if err, ok := field.Value.(error); ok {
+			ctx = ctx.AnErr(field.Key, err)
+			continue
+		}
 		ctx = ctx.Interface(field.Key, field.Value)
 	}
 	return &Logger{logger: ctx.Logger()}
@@ -110,7 +116,8 @@ func (l *Logger) addFields(event *zerolog.Event, fields ...log.Field) {
 	for _, field := range fields {
 		switch v := field.Value.(type) {
 		case error:
-			event.Err(v)
+			// Honor the field's key; event.Err would always use "error".
+			event.AnErr(field.Key, v)
 		case string:
 			event.Str(field.Key, v)
 		case int:

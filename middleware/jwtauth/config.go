@@ -49,12 +49,12 @@ type Config struct {
 	Algorithm jwa.SignatureAlgorithm
 
 	// Issuer is the expected issuer (iss claim).
-	// If set, tokens without this issuer will be rejected.
+	// Only enforced when ValidateIssuer is true.
 	// Optional.
 	Issuer string
 
 	// Audience is the expected audience (aud claim).
-	// If set, tokens without this audience will be rejected.
+	// Only enforced when ValidateAudience is true.
 	// Optional.
 	Audience string
 
@@ -71,13 +71,21 @@ type Config struct {
 	// Only applies if Audience is set.
 	ValidateAudience bool
 
-	// ValidateExpiration enables expiration validation.
-	// Default: true
+	// ValidateExpiration is deprecated and ignored. Expiration is validated by
+	// default; use DisableExpirationValidation to turn it off.
 	ValidateExpiration bool
 
-	// ValidateNotBefore enables "not before" validation.
-	// Default: true
+	// ValidateNotBefore is deprecated and ignored. "Not before" is validated by
+	// default; use DisableNotBeforeValidation to turn it off.
 	ValidateNotBefore bool
+
+	// DisableExpirationValidation turns off expiration validation.
+	// Default: false (expiration is validated)
+	DisableExpirationValidation bool
+
+	// DisableNotBeforeValidation turns off "not before" validation.
+	// Default: false ("not before" is validated)
+	DisableNotBeforeValidation bool
 
 	// TokenKeyFunc generates the storage key for a token from its claims.
 	// Default uses the following precedence:

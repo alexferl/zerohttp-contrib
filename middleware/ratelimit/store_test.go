@@ -144,15 +144,11 @@ func TestNewRedisStore_Defaults(t *testing.T) {
 }
 
 func TestRedisStore_CheckAndRecord_Allowed(t *testing.T) {
+	now := time.Now()
 	client := &mockRedisClient{
-		zcard: func(ctx context.Context, key string) *redis.IntCmd {
-			cmd := redis.NewIntCmd(ctx, "zcard", key)
-			cmd.SetVal(0)
-			return cmd
-		},
-		zadd: func(ctx context.Context, key string, members ...redis.Z) *redis.IntCmd {
-			cmd := redis.NewIntCmd(ctx, "zadd", key)
-			cmd.SetVal(1)
+		eval: func(ctx context.Context, script string, keys []string, args ...interface{}) *redis.Cmd {
+			cmd := redis.NewCmd(ctx, "eval", script, len(keys))
+			cmd.SetVal([]interface{}{int64(1), int64(9), now.Add(time.Minute).UnixMilli()})
 			return cmd
 		},
 	}
@@ -162,32 +158,20 @@ func TestRedisStore_CheckAndRecord_Allowed(t *testing.T) {
 		Window:    time.Minute,
 		Rate:      10,
 	})
-	now := time.Now()
 
 	allowed, remaining, resetTime := store.CheckAndRecord(context.Background(), "test-key", now)
 
 	zhtest.AssertTrue(t, allowed)
 	zhtest.AssertEqual(t, 9, remaining)
-
-	expectedReset := now.Add(time.Minute)
-	timeDiff := resetTime.Sub(expectedReset)
-	if timeDiff > time.Second || timeDiff < -time.Second {
-		t.Errorf("expected reset time around %v, got %v", expectedReset, resetTime)
-	}
+	zhtest.AssertEqual(t, now.Add(time.Minute).UnixMilli(), resetTime.UnixMilli())
 }
 
 func TestRedisStore_CheckAndRecord_Denied(t *testing.T) {
+	now := time.Now()
 	client := &mockRedisClient{
-		zcard: func(ctx context.Context, key string) *redis.IntCmd {
-			cmd := redis.NewIntCmd(ctx, "zcard", key)
-			cmd.SetVal(10) // At rate limit
-			return cmd
-		},
-		zrangewithscores: func(ctx context.Context, key string, start, stop int64) *redis.ZSliceCmd {
-			cmd := redis.NewZSliceCmd(ctx, "zrange", key, start, stop, "withscores")
-			cmd.SetVal([]redis.Z{
-				{Score: float64(time.Now().Add(-30 * time.Second).UnixMilli())},
-			})
+		eval: func(ctx context.Context, script string, keys []string, args ...interface{}) *redis.Cmd {
+			cmd := redis.NewCmd(ctx, "eval", script, len(keys))
+			cmd.SetVal([]interface{}{int64(0), int64(0), now.Add(30 * time.Second).UnixMilli()})
 			return cmd
 		},
 	}
@@ -197,7 +181,6 @@ func TestRedisStore_CheckAndRecord_Denied(t *testing.T) {
 		Window:    time.Minute,
 		Rate:      10,
 	})
-	now := time.Now()
 
 	allowed, remaining, resetTime := store.CheckAndRecord(context.Background(), "test-key", now)
 
@@ -208,8 +191,8 @@ func TestRedisStore_CheckAndRecord_Denied(t *testing.T) {
 
 func TestRedisStore_CheckAndRecord_RedisError(t *testing.T) {
 	client := &mockRedisClient{
-		zcard: func(ctx context.Context, key string) *redis.IntCmd {
-			cmd := redis.NewIntCmd(ctx, "zcard", key)
+		eval: func(ctx context.Context, script string, keys []string, args ...interface{}) *redis.Cmd {
+			cmd := redis.NewCmd(ctx, "eval", script, len(keys))
 			cmd.SetErr(errors.New("redis connection error"))
 			return cmd
 		},
@@ -229,18 +212,13 @@ func TestRedisStore_CheckAndRecord_RedisError(t *testing.T) {
 	zhtest.AssertEqual(t, 9, remaining) // rate - 1
 }
 
-func TestRedisStore_CheckAndRecord_ZAddError(t *testing.T) {
-	callCount := 0
+func TestRedisStore_SlidingWindow_UsesAtomicScript(t *testing.T) {
+	var script string
 	client := &mockRedisClient{
-		zcard: func(ctx context.Context, key string) *redis.IntCmd {
-			cmd := redis.NewIntCmd(ctx, "zcard", key)
-			cmd.SetVal(0)
-			return cmd
-		},
-		zadd: func(ctx context.Context, key string, members ...redis.Z) *redis.IntCmd {
-			callCount++
-			cmd := redis.NewIntCmd(ctx, "zadd", key)
-			cmd.SetErr(errors.New("zadd error"))
+		eval: func(ctx context.Context, s string, keys []string, args ...interface{}) *redis.Cmd {
+			script = s
+			cmd := redis.NewCmd(ctx, "eval", s, len(keys))
+			cmd.SetVal([]interface{}{int64(1), int64(9), time.Now().Add(time.Minute).UnixMilli()})
 			return cmd
 		},
 	}
@@ -250,28 +228,18 @@ func TestRedisStore_CheckAndRecord_ZAddError(t *testing.T) {
 		Window:    time.Minute,
 		Rate:      10,
 	})
-	now := time.Now()
+	store.CheckAndRecord(context.Background(), "test-key", time.Now())
 
-	// Should fail open on ZAdd error
-	allowed, remaining, _ := store.CheckAndRecord(context.Background(), "test-key", now)
-
-	zhtest.AssertTrue(t, allowed)
-	zhtest.AssertEqual(t, 9, remaining)
-	zhtest.AssertTrue(t, callCount > 0)
+	zhtest.AssertTrue(t, script == slidingWindowScript)
 }
 
 func TestRedisStore_KeyPrefix(t *testing.T) {
 	var capturedKey string
 	client := &mockRedisClient{
-		zcard: func(ctx context.Context, key string) *redis.IntCmd {
-			capturedKey = key
-			cmd := redis.NewIntCmd(ctx, "zcard", key)
-			cmd.SetVal(0)
-			return cmd
-		},
-		zadd: func(ctx context.Context, key string, members ...redis.Z) *redis.IntCmd {
-			cmd := redis.NewIntCmd(ctx, "zadd", key)
-			cmd.SetVal(1)
+		eval: func(ctx context.Context, script string, keys []string, args ...interface{}) *redis.Cmd {
+			capturedKey = keys[0]
+			cmd := redis.NewCmd(ctx, "eval", script, len(keys))
+			cmd.SetVal([]interface{}{int64(1), int64(9), time.Now().Add(time.Minute).UnixMilli()})
 			return cmd
 		},
 	}
@@ -289,60 +257,13 @@ func TestRedisStore_KeyPrefix(t *testing.T) {
 	zhtest.AssertEqual(t, expectedKey, capturedKey)
 }
 
-func TestRedisStore_WindowCleanup(t *testing.T) {
-	zremCalled := false
+func TestRedisStore_SlidingWindowScriptArgs(t *testing.T) {
+	var args []interface{}
 	client := &mockRedisClient{
-		zremrangebyscore: func(ctx context.Context, key string, min, max string) *redis.IntCmd {
-			zremCalled = true
-			// Verify it's removing old entries
-			zhtest.AssertEqual(t, "0", min)
-			cmd := redis.NewIntCmd(ctx, "zremrangebyscore", key, min, max)
-			cmd.SetVal(0)
-			return cmd
-		},
-		zcard: func(ctx context.Context, key string) *redis.IntCmd {
-			cmd := redis.NewIntCmd(ctx, "zcard", key)
-			cmd.SetVal(0)
-			return cmd
-		},
-		zadd: func(ctx context.Context, key string, members ...redis.Z) *redis.IntCmd {
-			cmd := redis.NewIntCmd(ctx, "zadd", key)
-			cmd.SetVal(1)
-			return cmd
-		},
-	}
-
-	store := NewRedisStore(client, RedisStoreConfig{
-		Algorithm: ratelimit.SlidingWindow,
-		Window:    time.Minute,
-		Rate:      10,
-	})
-	now := time.Now()
-
-	store.CheckAndRecord(context.Background(), "test-key", now)
-
-	zhtest.AssertTrue(t, zremCalled)
-}
-
-func TestRedisStore_Expire(t *testing.T) {
-	expireCalled := false
-	var capturedExpiration time.Duration
-	client := &mockRedisClient{
-		zcard: func(ctx context.Context, key string) *redis.IntCmd {
-			cmd := redis.NewIntCmd(ctx, "zcard", key)
-			cmd.SetVal(0)
-			return cmd
-		},
-		zadd: func(ctx context.Context, key string, members ...redis.Z) *redis.IntCmd {
-			cmd := redis.NewIntCmd(ctx, "zadd", key)
-			cmd.SetVal(1)
-			return cmd
-		},
-		expire: func(ctx context.Context, key string, expiration time.Duration) *redis.BoolCmd {
-			expireCalled = true
-			capturedExpiration = expiration
-			cmd := redis.NewBoolCmd(ctx, "expire", key, expiration)
-			cmd.SetVal(true)
+		eval: func(ctx context.Context, script string, keys []string, a ...interface{}) *redis.Cmd {
+			args = a
+			cmd := redis.NewCmd(ctx, "eval", script, len(keys))
+			cmd.SetVal([]interface{}{int64(1), int64(9), time.Now().Add(time.Minute).UnixMilli()})
 			return cmd
 		},
 	}
@@ -357,8 +278,11 @@ func TestRedisStore_Expire(t *testing.T) {
 
 	store.CheckAndRecord(context.Background(), "test-key", now)
 
-	zhtest.AssertTrue(t, expireCalled)
-	zhtest.AssertEqual(t, window, capturedExpiration)
+	zhtest.AssertEqual(t, 5, len(args))
+	zhtest.AssertEqual(t, now.UnixMilli(), args[0])
+	zhtest.AssertEqual(t, now.Add(-window).UnixMilli(), args[1])
+	zhtest.AssertEqual(t, 10, args[2])
+	zhtest.AssertEqual(t, window.Milliseconds(), args[3])
 }
 
 func TestRedisStore_ImplementsInterface(t *testing.T) {
@@ -532,10 +456,11 @@ func TestRedisStore_TokenBucket_KeyPrefix(t *testing.T) {
 // Fixed Window Tests
 
 func TestRedisStore_FixedWindow_Allowed(t *testing.T) {
+	now := time.Now()
 	client := &mockRedisClient{
-		incr: func(ctx context.Context, key string) *redis.IntCmd {
-			cmd := redis.NewIntCmd(ctx, "incr", key)
-			cmd.SetVal(5)
+		eval: func(ctx context.Context, script string, keys []string, args ...interface{}) *redis.Cmd {
+			cmd := redis.NewCmd(ctx, "eval", script, len(keys))
+			cmd.SetVal([]interface{}{int64(5), int64(60000)})
 			return cmd
 		},
 	}
@@ -545,20 +470,20 @@ func TestRedisStore_FixedWindow_Allowed(t *testing.T) {
 		Window:    time.Minute,
 		Rate:      10,
 	})
-	now := time.Now()
 
 	allowed, remaining, resetTime := store.CheckAndRecord(context.Background(), "test-key", now)
 
 	zhtest.AssertTrue(t, allowed)
-	zhtest.AssertEqual(t, 5, remaining) // rate - count
-	zhtest.AssertTrue(t, resetTime.After(now))
+	zhtest.AssertEqual(t, 5, remaining)
+	zhtest.AssertEqual(t, now.Add(time.Minute), resetTime)
 }
 
 func TestRedisStore_FixedWindow_Denied(t *testing.T) {
+	now := time.Now()
 	client := &mockRedisClient{
-		incr: func(ctx context.Context, key string) *redis.IntCmd {
-			cmd := redis.NewIntCmd(ctx, "incr", key)
-			cmd.SetVal(11) // Over the limit
+		eval: func(ctx context.Context, script string, keys []string, args ...interface{}) *redis.Cmd {
+			cmd := redis.NewCmd(ctx, "eval", script, len(keys))
+			cmd.SetVal([]interface{}{int64(11), int64(60000)})
 			return cmd
 		},
 	}
@@ -568,19 +493,18 @@ func TestRedisStore_FixedWindow_Denied(t *testing.T) {
 		Window:    time.Minute,
 		Rate:      10,
 	})
-	now := time.Now()
 
 	allowed, remaining, resetTime := store.CheckAndRecord(context.Background(), "test-key", now)
 
 	zhtest.AssertFalse(t, allowed)
 	zhtest.AssertEqual(t, 0, remaining)
-	zhtest.AssertTrue(t, resetTime.After(now))
+	zhtest.AssertEqual(t, now.Add(time.Minute), resetTime)
 }
 
 func TestRedisStore_FixedWindow_RedisError(t *testing.T) {
 	client := &mockRedisClient{
-		incr: func(ctx context.Context, key string) *redis.IntCmd {
-			cmd := redis.NewIntCmd(ctx, "incr", key)
+		eval: func(ctx context.Context, script string, keys []string, args ...interface{}) *redis.Cmd {
+			cmd := redis.NewCmd(ctx, "eval", script, len(keys))
 			cmd.SetErr(errors.New("redis error"))
 			return cmd
 		},
@@ -593,25 +517,19 @@ func TestRedisStore_FixedWindow_RedisError(t *testing.T) {
 	})
 	now := time.Now()
 
-	// Should fail open on Redis error
 	allowed, remaining, _ := store.CheckAndRecord(context.Background(), "test-key", now)
 
 	zhtest.AssertTrue(t, allowed)
-	zhtest.AssertEqual(t, 9, remaining) // rate - 1
+	zhtest.AssertEqual(t, 9, remaining)
 }
 
-func TestRedisStore_FixedWindow_ExpireNXCalled(t *testing.T) {
-	expireNXCalled := false
+func TestRedisStore_FixedWindow_ScriptArgs(t *testing.T) {
+	var args []interface{}
 	client := &mockRedisClient{
-		incr: func(ctx context.Context, key string) *redis.IntCmd {
-			cmd := redis.NewIntCmd(ctx, "incr", key)
-			cmd.SetVal(1) // First request in window
-			return cmd
-		},
-		expirenx: func(ctx context.Context, key string, expiration time.Duration) *redis.BoolCmd {
-			expireNXCalled = true
-			cmd := redis.NewBoolCmd(ctx, "expirenx", key, expiration)
-			cmd.SetVal(true)
+		eval: func(ctx context.Context, script string, keys []string, a ...interface{}) *redis.Cmd {
+			args = a
+			cmd := redis.NewCmd(ctx, "eval", script, len(keys))
+			cmd.SetVal([]interface{}{int64(1), int64(60000)})
 			return cmd
 		},
 	}
@@ -623,42 +541,17 @@ func TestRedisStore_FixedWindow_ExpireNXCalled(t *testing.T) {
 	})
 	store.CheckAndRecord(context.Background(), "test-key", time.Now())
 
-	zhtest.AssertTrue(t, expireNXCalled)
-}
-
-func TestRedisStore_FixedWindow_ExpireNXNotCalledOnExisting(t *testing.T) {
-	expireNXCalled := false
-	client := &mockRedisClient{
-		incr: func(ctx context.Context, key string) *redis.IntCmd {
-			cmd := redis.NewIntCmd(ctx, "incr", key)
-			cmd.SetVal(5) // Not the first request
-			return cmd
-		},
-		expirenx: func(ctx context.Context, key string, expiration time.Duration) *redis.BoolCmd {
-			expireNXCalled = true
-			cmd := redis.NewBoolCmd(ctx, "expirenx", key, expiration)
-			cmd.SetVal(true)
-			return cmd
-		},
-	}
-
-	store := NewRedisStore(client, RedisStoreConfig{
-		Algorithm: ratelimit.FixedWindow,
-		Window:    time.Minute,
-		Rate:      10,
-	})
-	store.CheckAndRecord(context.Background(), "test-key", time.Now())
-
-	zhtest.AssertFalse(t, expireNXCalled)
+	zhtest.AssertEqual(t, 1, len(args))
+	zhtest.AssertEqual(t, int64(60000), args[0])
 }
 
 func TestRedisStore_FixedWindow_KeyPrefix(t *testing.T) {
 	var capturedKey string
 	client := &mockRedisClient{
-		incr: func(ctx context.Context, key string) *redis.IntCmd {
-			capturedKey = key
-			cmd := redis.NewIntCmd(ctx, "incr", key)
-			cmd.SetVal(1)
+		eval: func(ctx context.Context, script string, keys []string, args ...interface{}) *redis.Cmd {
+			capturedKey = keys[0]
+			cmd := redis.NewCmd(ctx, "eval", script, len(keys))
+			cmd.SetVal([]interface{}{int64(1), int64(60000)})
 			return cmd
 		},
 	}

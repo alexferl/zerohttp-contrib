@@ -2,7 +2,10 @@ package ratelimit
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
+	"sync/atomic"
 	"time"
 
 	zratelimit "github.com/alexferl/zerohttp/middleware/ratelimit"
@@ -57,10 +60,57 @@ if tokens >= 1 then
     local reset_time = now + math.ceil((1 - tokens) / refill_rate * 1000)
     return {1, math.floor(tokens), reset_time}
 else
-    redis.call('HSET', key, 'last_refill', now)
+    -- Persist the refilled tokens too. Otherwise every denied request
+    -- discards the accumulated refill and the bucket never recovers.
+    redis.call('HMSET', key, 'tokens', tokens, 'last_refill', now)
     local reset_time = now + math.ceil((1 - tokens) / refill_rate * 1000)
     return {0, 0, reset_time}
 end
+`
+
+// fixedWindowScript atomically increments the counter and applies the window
+// TTL. Keys: [counter_key]. Args: [window_ms]. Returns: [count, ttl_ms].
+const fixedWindowScript = `
+local key = KEYS[1]
+local window_ms = tonumber(ARGV[1])
+
+local count = redis.call('INCR', key)
+local ttl = redis.call('PTTL', key)
+if count == 1 or ttl < 0 then
+    redis.call('PEXPIRE', key, window_ms)
+    ttl = window_ms
+end
+return {count, ttl}
+`
+
+// slidingWindowScript atomically trims, counts, and records a request.
+// Keys: [sorted_set_key]. Args: [now_ms, window_start_ms, rate, window_ms, member].
+// Returns: [allowed (1 or 0), remaining, reset_time_ms].
+const slidingWindowScript = `
+local key = KEYS[1]
+local now = tonumber(ARGV[1])
+local window_start = tonumber(ARGV[2])
+local rate = tonumber(ARGV[3])
+local window_ms = tonumber(ARGV[4])
+local member = ARGV[5]
+
+redis.call('ZREMRANGEBYSCORE', key, '-inf', window_start)
+local count = redis.call('ZCARD', key)
+
+if count >= rate then
+    local oldest = redis.call('ZRANGE', key, 0, 0, 'WITHSCORES')
+    local reset = now + window_ms
+    if oldest[2] then reset = tonumber(oldest[2]) + window_ms end
+    return {0, 0, reset}
+end
+
+redis.call('ZADD', key, now, member)
+redis.call('PEXPIRE', key, window_ms)
+
+local oldest = redis.call('ZRANGE', key, 0, 0, 'WITHSCORES')
+local reset = now + window_ms
+if oldest[2] then reset = tonumber(oldest[2]) + window_ms end
+return {1, rate - count - 1, reset}
 `
 
 // RedisStoreConfig configures the RedisStore.
@@ -93,11 +143,13 @@ var DefaultRedisStoreConfig = RedisStoreConfig{
 // RedisStore implements ratelimit.Store using Redis for distributed
 // rate limiting across multiple server instances.
 type RedisStore struct {
-	client    RedisClient
-	window    time.Duration
-	rate      int
-	algorithm zratelimit.Algorithm
-	keyPrefix string
+	client       RedisClient
+	window       time.Duration
+	rate         int
+	algorithm    zratelimit.Algorithm
+	keyPrefix    string
+	memberPrefix string
+	seq          atomic.Uint64
 }
 
 // NewRedisStore creates a new Redis-backed rate limit store.
@@ -127,12 +179,18 @@ func NewRedisStore(client RedisClient, cfg ...RedisStoreConfig) *RedisStore {
 		}
 	}
 
+	// A per-store prefix keeps sorted-set members unique across processes
+	// even when two requests share the same nanosecond timestamp.
+	var prefixBytes [8]byte
+	_, _ = rand.Read(prefixBytes[:])
+
 	return &RedisStore{
-		client:    client,
-		window:    c.Window,
-		rate:      c.Rate,
-		algorithm: c.Algorithm,
-		keyPrefix: c.KeyPrefix,
+		client:       client,
+		window:       c.Window,
+		rate:         c.Rate,
+		algorithm:    c.Algorithm,
+		keyPrefix:    c.KeyPrefix,
+		memberPrefix: hex.EncodeToString(prefixBytes[:]),
 	}
 }
 
@@ -180,28 +238,31 @@ func (s *RedisStore) checkTokenBucket(ctx context.Context, key string, now time.
 // Uses INCR with EXPIRE for atomic counter operations.
 func (s *RedisStore) checkFixedWindow(ctx context.Context, key string, now time.Time) (bool, int, time.Time) {
 	redisKey := s.keyPrefix + "fw:" + key
+	windowMs := s.window.Milliseconds()
 
-	// Increment the counter
-	count, err := s.client.Incr(ctx, redisKey).Result()
+	result, err := s.client.Eval(ctx, fixedWindowScript, []string{redisKey}, windowMs).Result()
 	if err != nil {
 		// On error, allow the request (fail open)
 		return true, s.rate - 1, now.Add(s.window)
 	}
 
-	// Set expiry on first request in window
-	if count == 1 {
-		s.client.ExpireNX(ctx, redisKey, s.window)
+	values, ok := result.([]interface{})
+	if !ok || len(values) != 2 {
+		return true, s.rate - 1, now.Add(s.window)
 	}
 
-	// Calculate reset time (end of current window)
-	resetTime := now.Add(s.window)
+	count := values[0].(int64)
+	ttlMs := values[1].(int64)
+	resetTime := now.Add(time.Duration(ttlMs) * time.Millisecond)
+	if ttlMs <= 0 {
+		resetTime = now.Add(s.window)
+	}
 
 	if int(count) > s.rate {
 		return false, 0, resetTime
 	}
 
-	remaining := s.rate - int(count)
-	return true, remaining, resetTime
+	return true, s.rate - int(count), resetTime
 }
 
 // checkSlidingWindow implements the sliding window algorithm using Redis sorted sets.
@@ -209,43 +270,30 @@ func (s *RedisStore) checkFixedWindow(ctx context.Context, key string, now time.
 func (s *RedisStore) checkSlidingWindow(ctx context.Context, key string, now time.Time) (bool, int, time.Time) {
 	windowStart := now.Add(-s.window)
 	redisKey := s.keyPrefix + "sw:" + key
+	member := fmt.Sprintf("%s:%d:%d", s.memberPrefix, now.UnixNano(), s.seq.Add(1))
 
-	// Remove old entries outside the window
-	s.client.ZRemRangeByScore(ctx, redisKey, "0", fmt.Sprintf("%d", windowStart.UnixMilli()))
-
-	// Count current entries in window
-	count, err := s.client.ZCard(ctx, redisKey).Result()
+	result, err := s.client.Eval(ctx, slidingWindowScript, []string{redisKey},
+		now.UnixMilli(),
+		windowStart.UnixMilli(),
+		s.rate,
+		s.window.Milliseconds(),
+		member,
+	).Result()
 	if err != nil {
 		// On error, allow the request (fail open)
 		return true, s.rate - 1, now.Add(s.window)
 	}
 
-	if int(count) >= s.rate {
-		// Rate limit exceeded
-		oldest, _ := s.client.ZRangeWithScores(ctx, redisKey, 0, 0).Result()
-		resetTime := now.Add(s.window)
-		if len(oldest) > 0 {
-			resetTime = time.UnixMilli(int64(oldest[0].Score)).Add(s.window)
-		}
-		return false, 0, resetTime
-	}
-
-	// Add current request to the window
-	err = s.client.ZAdd(ctx, redisKey, redis.Z{
-		Score:  float64(now.UnixMilli()),
-		Member: now.UnixNano(),
-	}).Err()
-	if err != nil {
+	values, ok := result.([]interface{})
+	if !ok || len(values) != 3 {
 		return true, s.rate - 1, now.Add(s.window)
 	}
 
-	// Set expiry on the key to auto-cleanup
-	s.client.Expire(ctx, redisKey, s.window)
+	allowed := values[0].(int64) == 1
+	remaining := int(values[1].(int64))
+	resetTime := time.UnixMilli(values[2].(int64))
 
-	remaining := s.rate - int(count) - 1
-	resetTime := now.Add(s.window)
-
-	return true, remaining, resetTime
+	return allowed, remaining, resetTime
 }
 
 // Close closes the Redis connection.

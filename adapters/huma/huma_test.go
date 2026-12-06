@@ -112,6 +112,32 @@ func TestZerohttpContext_Param(t *testing.T) {
 
 		zhtest.AssertEqual(t, "invalid%ZZ", ctx.Param("id"))
 	})
+
+	t.Run("param is not unescaped twice", func(t *testing.T) {
+		// ServeMux unescapes /test/%7E%2541 to PathValue "~%41" and leaves
+		// RawPath set. Unescaping again would produce "~A".
+		req := httptest.NewRequest(http.MethodGet, "/test/%7E%2541", nil)
+		req.URL.RawPath = "/test/%7E%2541"
+		req.SetPathValue("id", "~%41")
+		ctx := &zerohttpContext{r: req}
+
+		zhtest.AssertEqual(t, "~%41", ctx.Param("id"))
+	})
+}
+
+func TestZerohttpContext_WithContext(t *testing.T) {
+	type ctxKey struct{}
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	rec := httptest.NewRecorder()
+	ctx := &zerohttpContext{op: &huma.Operation{}, r: req, w: rec, status: new(int)}
+
+	wrapped := ctx.WithContext(context.WithValue(ctx.Context(), ctxKey{}, "value"))
+
+	// The value must be visible through the underlying request as well as
+	// through Context(), so unwrapping code sees it.
+	zhtest.AssertEqual(t, "value", wrapped.Context().Value(ctxKey{}))
+	unwrappedReq, _ := Unwrap(wrapped)
+	zhtest.AssertEqual(t, "value", unwrappedReq.Context().Value(ctxKey{}))
 }
 
 func TestZerohttpContext_Query(t *testing.T) {
@@ -184,11 +210,32 @@ func TestZerohttpContext_GetMultipartForm(t *testing.T) {
 		zhtest.AssertNotNil(t, form)
 		zhtest.AssertEqual(t, "value", form.Value["field"][0])
 	})
+
+	t.Run("enforces MaxBodyBytes", func(t *testing.T) {
+		var buf bytes.Buffer
+		writer := multipart.NewWriter(&buf)
+		part, err := writer.CreateFormField("field")
+		zhtest.AssertNoError(t, err)
+		_, err = part.Write([]byte("more than four bytes"))
+		zhtest.AssertNoError(t, err)
+		err = writer.Close()
+		zhtest.AssertNoError(t, err)
+
+		req := httptest.NewRequest(http.MethodPost, "/", &buf)
+		req.Header.Set("Content-Type", writer.FormDataContentType())
+		ctx := &zerohttpContext{
+			op: &huma.Operation{MaxBodyBytes: 4},
+			r:  req,
+		}
+
+		_, err = ctx.GetMultipartForm()
+		zhtest.AssertError(t, err)
+	})
 }
 
 func TestZerohttpContext_SetStatus(t *testing.T) {
 	rec := httptest.NewRecorder()
-	ctx := &zerohttpContext{w: rec}
+	ctx := &zerohttpContext{w: rec, status: new(int)}
 
 	ctx.SetStatus(http.StatusCreated)
 
@@ -197,7 +244,8 @@ func TestZerohttpContext_SetStatus(t *testing.T) {
 }
 
 func TestZerohttpContext_Status(t *testing.T) {
-	ctx := &zerohttpContext{status: http.StatusAccepted}
+	ctx := &zerohttpContext{status: new(int)}
+	*ctx.status = http.StatusAccepted
 
 	zhtest.AssertEqual(t, http.StatusAccepted, ctx.Status())
 }

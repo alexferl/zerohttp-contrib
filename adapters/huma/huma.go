@@ -36,10 +36,12 @@ func Unwrap(ctx huma.Context) (*http.Request, http.ResponseWriter) {
 }
 
 type zerohttpContext struct {
-	op     *huma.Operation
-	r      *http.Request
-	w      http.ResponseWriter
-	status int
+	op *huma.Operation
+	r  *http.Request
+	w  http.ResponseWriter
+	// status is shared by every WithContext copy so ancestors see the final
+	// status, like the official humago adapter.
+	status *int
 }
 
 // Ensure zerohttpContext implements huma.Context
@@ -74,15 +76,20 @@ func (c *zerohttpContext) URL() url.URL {
 }
 
 func (c *zerohttpContext) Param(name string) string {
-	v := c.r.PathValue(name)
-	if c.r.URL.RawPath == "" {
-		return v // RawPath empty means no escaping was done
+	// http.ServeMux already unescapes wildcard values.
+	return c.r.PathValue(name)
+}
+
+// WithContext returns a copy of the context backed by a request with ctx
+// attached, so values set by Huma middleware are visible to code that unwraps
+// to the underlying *http.Request and to native zerohttp handlers.
+func (c *zerohttpContext) WithContext(ctx context.Context) huma.Context {
+	return &zerohttpContext{
+		op:     c.op,
+		r:      c.r.WithContext(ctx),
+		w:      c.w,
+		status: c.status,
 	}
-	u, err := url.PathUnescape(v)
-	if err != nil {
-		return v // not supposed to happen, but if it does, return the original value
-	}
-	return u
 }
 
 func (c *zerohttpContext) Query(name string) string {
@@ -106,6 +113,9 @@ func (c *zerohttpContext) BodyReader() io.Reader {
 }
 
 func (c *zerohttpContext) GetMultipartForm() (*multipart.Form, error) {
+	if c.op != nil && c.op.MaxBodyBytes > 0 {
+		c.r.Body = http.MaxBytesReader(nil, c.r.Body, c.op.MaxBodyBytes)
+	}
 	err := c.r.ParseMultipartForm(MultipartMaxMemory)
 	return c.r.MultipartForm, err
 }
@@ -115,12 +125,12 @@ func (c *zerohttpContext) SetReadDeadline(deadline time.Time) error {
 }
 
 func (c *zerohttpContext) SetStatus(code int) {
-	c.status = code
+	*c.status = code
 	c.w.WriteHeader(code)
 }
 
 func (c *zerohttpContext) Status() int {
-	return c.status
+	return *c.status
 }
 
 func (c *zerohttpContext) AppendHeader(name string, value string) {
@@ -149,7 +159,7 @@ func (c *zerohttpContext) Version() huma.ProtoVersion {
 
 // NewContext creates a new Huma context from an HTTP request and response.
 func NewContext(op *huma.Operation, r *http.Request, w http.ResponseWriter) huma.Context {
-	return &zerohttpContext{op: op, r: r, w: w}
+	return &zerohttpContext{op: op, r: r, w: w, status: new(int)}
 }
 
 type zerohttpAdapter struct {
@@ -158,7 +168,7 @@ type zerohttpAdapter struct {
 
 func (a *zerohttpAdapter) Handle(op *huma.Operation, handler func(huma.Context)) {
 	humaHandler := zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
-		handler(&zerohttpContext{op: op, r: r, w: w})
+		handler(NewContext(op, r, w))
 		return nil
 	})
 

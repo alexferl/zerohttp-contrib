@@ -3,6 +3,7 @@ package http3
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"net/http"
 	"testing"
 	"time"
@@ -67,6 +68,21 @@ func TestListenAndServeTLS(t *testing.T) {
 	err := s.ListenAndServeTLS("cert.pem", "key.pem")
 	// Expected to error since certs don't exist
 	_ = err
+}
+
+func TestListenAndServeTLS_EmptyPathsUsesTLSConfig(t *testing.T) {
+	s := New(":0", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	s.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS13}
+
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		_ = s.Close()
+	}()
+
+	// With no certificate files the server must serve with its TLSConfig
+	// instead of trying to load empty paths.
+	err := s.ListenAndServeTLS("", "")
+	zhtest.AssertTrue(t, err == nil || errors.Is(err, http.ErrServerClosed))
 }
 
 func TestServer_ImplementsInterfaces(t *testing.T) {

@@ -44,9 +44,9 @@ func main() {
 	}))
 
 	app.GET("/", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
-		limit := w.Header().Get("X-RateLimit-Limit")
-		remaining := w.Header().Get("X-RateLimit-Remaining")
-		reset := w.Header().Get("X-RateLimit-Reset")
+		limit := w.Header().Get("RateLimit-Limit")
+		remaining := w.Header().Get("RateLimit-Remaining")
+		reset := w.Header().Get("RateLimit-Reset")
 
 		return zh.R.JSON(w, http.StatusOK, zh.M{
 			"message":   "Hello with Redis rate limiting!",

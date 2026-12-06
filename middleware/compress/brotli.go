@@ -25,25 +25,26 @@ func (e BrotliEncoder) Encoding() string {
 }
 
 // BrotliProvider implements compress.Provider for Brotli.
-// Use this with middleware.Compress to enable Brotli compression:
+// Use this with zcompress.New to enable Brotli compression:
 //
-//	app.Use(middleware.Compress(compress.Config{
-//	    Algorithms: []compress.Algorithm{"br", compress.Gzip},
-//	    Providers:  []compress.Provider{compress.BrotliProvider{}},
+//	app.Use(zcompress.New(zcompress.Config{
+//	    Algorithms: []zcompress.Algorithm{"br", zcompress.Gzip},
+//	    Providers:  []zcompress.Provider{compress.BrotliProvider{}},
 //	}))
 //
 // To specify a custom compression level:
 //
-//	app.Use(middleware.Compress(compress.Config{
-//	    Algorithms: []compress.Algorithm{"br"},
-//	    Providers: []compress.Provider{
+//	app.Use(zcompress.New(zcompress.Config{
+//	    Algorithms: []zcompress.Algorithm{"br"},
+//	    Providers: []zcompress.Provider{
 //	        compress.BrotliProvider{Level: 6},
 //	    },
 //	}))
 type BrotliProvider struct {
 	// Level is the Brotli compression level to use.
-	// If zero, uses level 4 (brotli.DefaultCompression).
-	// Valid values: 0 (brotli.BestSpeed) to 11 (brotli.BestCompression).
+	// If zero, uses level 4.
+	// Valid values: 1 (fastest) to 11 (brotli.BestCompression).
+	// brotli.BestSpeed (0) cannot be selected because zero means the default.
 	Level int
 }
 

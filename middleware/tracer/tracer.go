@@ -93,9 +93,51 @@ func NewGRPCDefault(ctx context.Context, serviceName, endpoint string, insecure 
 }
 
 // Start creates a new span and returns the updated context.
+//
+// If ctx carries a zerohttp trace context (for example the one extracted from
+// an incoming traceparent header by zerohttp's tracer middleware), it is
+// converted to an OpenTelemetry remote parent so the new span joins the
+// caller's trace. Attributes supplied through trace.WithAttributes are applied
+// to the span, and the returned context contains both the OpenTelemetry span
+// and the zerohttp span.
 func (t *OTelTracer) Start(ctx context.Context, name string, opts ...trace.SpanOption) (context.Context, trace.Span) {
+	if tc, ok := trace.TraceContextFromContext(ctx); ok {
+		if sc := spanContextFromTraceContext(tc); sc.IsValid() {
+			ctx = otelTrace.ContextWithSpanContext(ctx, sc)
+		}
+	}
+
 	ctx, otelSpan := t.tracer.Start(ctx, name)
-	return ctx, &OTelSpan{span: otelSpan}
+	if attrs := trace.AttributesFromSpanOptions(opts...); len(attrs) > 0 {
+		otelSpan.SetAttributes(toOtelAttributes(attrs)...)
+	}
+
+	span := &OTelSpan{span: otelSpan}
+	return trace.ContextWithSpan(ctx, span), span
+}
+
+// spanContextFromTraceContext converts a W3C trace context into an
+// OpenTelemetry remote span context.
+func spanContextFromTraceContext(tc trace.TraceContext) otelTrace.SpanContext {
+	if !tc.Valid() {
+		return otelTrace.SpanContext{}
+	}
+	traceID, err := otelTrace.TraceIDFromHex(tc.TraceID)
+	if err != nil {
+		return otelTrace.SpanContext{}
+	}
+	spanID, err := otelTrace.SpanIDFromHex(tc.SpanID)
+	if err != nil {
+		return otelTrace.SpanContext{}
+	}
+	traceState, _ := otelTrace.ParseTraceState(tc.TraceState)
+	return otelTrace.NewSpanContext(otelTrace.SpanContextConfig{
+		TraceID:    traceID,
+		SpanID:     spanID,
+		TraceFlags: otelTrace.TraceFlags(tc.Flags),
+		TraceState: traceState,
+		Remote:     true,
+	})
 }
 
 // OTelSpan wraps an OpenTelemetry span for zerohttp.
@@ -110,13 +152,27 @@ func (s *OTelSpan) End() { s.span.End() }
 func (s *OTelSpan) SetStatus(code trace.Code, desc string) { s.span.SetStatus(toOtelCode(code), desc) }
 
 // RecordError records an error as an exception on the span.
-func (s *OTelSpan) RecordError(err error, opts ...trace.ErrorOption) { s.span.RecordError(err) }
+func (s *OTelSpan) RecordError(err error, opts ...trace.ErrorOption) {
+	var otelOpts []otelTrace.EventOption
+	if attrs := trace.AttributesFromErrorOptions(opts...); len(attrs) > 0 {
+		otelOpts = append(otelOpts, otelTrace.WithAttributes(toOtelAttributes(attrs)...))
+	}
+	s.span.RecordError(err, otelOpts...)
+}
 
 // SetAttributes adds attributes to the span.
 func (s *OTelSpan) SetAttributes(attrs ...trace.Attribute) {
 	for _, attr := range attrs {
 		s.span.SetAttributes(toOtelAttribute(attr))
 	}
+}
+
+func toOtelAttributes(attrs []trace.Attribute) []attribute.KeyValue {
+	out := make([]attribute.KeyValue, len(attrs))
+	for i, attr := range attrs {
+		out[i] = toOtelAttribute(attr)
+	}
+	return out
 }
 
 func toOtelAttribute(attr trace.Attribute) attribute.KeyValue {

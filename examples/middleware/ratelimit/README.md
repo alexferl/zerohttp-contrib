@@ -60,9 +60,9 @@ The server starts on `http://localhost:8080`.
 for i in {1..12}; do curl -s http://localhost:8080/; echo; done
 ```
 
-After 10 requests, you will see:
+After 10 requests, you will see a Problem Details response:
 ```json
-{"error":"rate limit exceeded","retry_after":60}
+{"title":"Too Many Requests","status":429,"detail":"Rate limit exceeded"}
 ```
 
 ### Check rate limit headers
@@ -72,9 +72,10 @@ curl -i http://localhost:8080/
 
 Response includes:
 ```
-X-RateLimit-Limit: 10
-X-RateLimit-Remaining: 9
-X-RateLimit-Reset: 1704067200
+RateLimit-Limit: 10
+RateLimit-Remaining: 9
+RateLimit-Reset: 45
+RateLimit-Policy: "default";q=10;w=60
 ```
 
 ### Simulate multiple instances

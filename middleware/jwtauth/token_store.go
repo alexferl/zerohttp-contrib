@@ -70,11 +70,12 @@ var (
 //
 // // Use with zerohttp
 //
-//	jwtCfg := zconfig.JWTAuthConfig{
-//	    TokenStore: store,
+//	// import zjwtauth "github.com/alexferl/zerohttp/middleware/jwtauth"
+//	jwtCfg := zjwtauth.Config{
+//	    Store: store,
 //	}
 //
-// app.Use(middleware.JWTAuth(jwtCfg))
+// app.Use(zjwtauth.New(jwtCfg))
 type TokenStore struct {
 	config  Config
 	adapter *StorageAdapter
@@ -112,6 +113,10 @@ func NewTokenStore(cfg Config) *TokenStore {
 	if cfg.KeySelector == nil {
 		cfg.KeySelector = defaultKeySelector
 	}
+	// Expiration and not-before are validated by default. The legacy bool
+	// fields cannot express "unset", so the Disable* fields are the opt-out.
+	cfg.ValidateExpiration = !cfg.DisableExpirationValidation
+	cfg.ValidateNotBefore = !cfg.DisableNotBeforeValidation
 
 	return &TokenStore{
 		config:  cfg,

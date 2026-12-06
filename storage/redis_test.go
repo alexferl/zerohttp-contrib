@@ -262,8 +262,10 @@ func TestRedisStorage_Lock(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("lock acquired", func(t *testing.T) {
+		var capturedTTL time.Duration
 		client := &mockRedisClient{
 			setArgsFunc: func(ctx context.Context, key string, value any, args redis.SetArgs) *redis.StatusCmd {
+				capturedTTL = args.TTL
 				cmd := redis.NewStatusCmd(ctx, "SET", key, value)
 				cmd.SetVal("OK")
 				return cmd
@@ -274,6 +276,23 @@ func TestRedisStorage_Lock(t *testing.T) {
 		acquired, err := s.Lock(ctx, "mykey", 30*time.Second)
 		zhtest.AssertNoError(t, err)
 		zhtest.AssertTrue(t, acquired)
+		zhtest.AssertEqual(t, 30*time.Second, capturedTTL)
+	})
+
+	t.Run("zero ttl uses configured lock ttl", func(t *testing.T) {
+		var capturedTTL time.Duration
+		client := &mockRedisClient{
+			setArgsFunc: func(ctx context.Context, key string, value any, args redis.SetArgs) *redis.StatusCmd {
+				capturedTTL = args.TTL
+				return redis.NewStatusCmd(ctx, "SET", key, value)
+			},
+		}
+		s := NewRedisStorage(client, RedisStorageConfig{LockTTL: 5 * time.Minute})
+
+		acquired, err := s.Lock(ctx, "mykey", 0)
+		zhtest.AssertNoError(t, err)
+		zhtest.AssertTrue(t, acquired)
+		zhtest.AssertEqual(t, 5*time.Minute, capturedTTL)
 	})
 
 	t.Run("lock not acquired", func(t *testing.T) {

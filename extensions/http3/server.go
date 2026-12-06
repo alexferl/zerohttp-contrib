@@ -33,8 +33,25 @@ func New(addr string, handler http.Handler) *Server {
 }
 
 // ListenAndServeTLS starts the HTTP/3 server with the provided certificate and key.
+//
+// The certificate is loaded into the server's TLSConfig rather than served
+// through quic-go's ListenAndServeTLS, which would build a fresh tls.Config and
+// discard the TLS options zerohttp applied to it (versions, curves, client
+// auth, ...). When no certificate files are given, the server is started with
+// its existing TLSConfig, which must already contain a certificate source.
 func (s *Server) ListenAndServeTLS(certFile, keyFile string) error {
-	return s.Server.ListenAndServeTLS(certFile, keyFile)
+	if certFile == "" && keyFile == "" {
+		return s.Server.ListenAndServe()
+	}
+	cert, err := tls.LoadX509KeyPair(certFile, keyFile)
+	if err != nil {
+		return err
+	}
+	if s.TLSConfig == nil {
+		s.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS13}
+	}
+	s.TLSConfig.Certificates = []tls.Certificate{cert}
+	return s.Server.ListenAndServe()
 }
 
 // Shutdown gracefully shuts down the HTTP/3 server.
@@ -80,8 +97,11 @@ func (s *Server) ListenAndServeTLSWithAutocert(manager zautocert.Manager) error 
 // If the server already has a TLSConfig set, it will be used as-is.
 // Example:
 //
-//	mgr := autocert.New(autocert.DirCache("/var/cache/certs"), "example.com")
-//	app := zerohttp.New(config.WithAutocertManager(mgr))
+//	mgr := autocert.New(autocert.DirCache("/var/cache/certs"), []string{"example.com"})
+//	app := zerohttp.New(zerohttp.Config{
+//	    TLS:        zerohttp.TLSConfig{Addr: ":443"},
+//	    Extensions: zerohttp.ExtensionsConfig{AutocertManager: mgr},
+//	})
 //	h3 := http3.NewWithAutocert(":443", app, mgr)
 //	app.SetHTTP3Server(h3)
 //	app.StartAutoTLS()
