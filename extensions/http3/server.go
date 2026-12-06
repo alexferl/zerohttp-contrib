@@ -41,7 +41,7 @@ func New(addr string, handler http.Handler) *Server {
 // its existing TLSConfig, which must already contain a certificate source.
 func (s *Server) ListenAndServeTLS(certFile, keyFile string) error {
 	if certFile == "" && keyFile == "" {
-		return s.Server.ListenAndServe()
+		return s.ListenAndServe()
 	}
 	cert, err := tls.LoadX509KeyPair(certFile, keyFile)
 	if err != nil {
@@ -51,7 +51,7 @@ func (s *Server) ListenAndServeTLS(certFile, keyFile string) error {
 		s.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS13}
 	}
 	s.TLSConfig.Certificates = []tls.Certificate{cert}
-	return s.Server.ListenAndServe()
+	return s.ListenAndServe()
 }
 
 // Shutdown gracefully shuts down the HTTP/3 server.
