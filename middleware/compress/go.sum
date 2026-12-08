@@ -1,5 +1,5 @@
-github.com/alexferl/zerohttp v1.4.0 h1:YZ6raE/Y52rKcXoJCBCM/UjO0R2nGNMLSxPMoKB1Ois=
-github.com/alexferl/zerohttp v1.4.0/go.mod h1:6vuBFYrLVjQ9ESdY9zc5qq0anzMKd2kFV3eo8mD4ZOY=
+github.com/alexferl/zerohttp v1.4.1 h1:cIAWilvXSQcYz2HChljtXpqX8qnokb3AtOc3PPpKk0Q=
+github.com/alexferl/zerohttp v1.4.1/go.mod h1:6vuBFYrLVjQ9ESdY9zc5qq0anzMKd2kFV3eo8mD4ZOY=
 github.com/andybalholm/brotli v1.3.0 h1:IdkhjSe/+34U+fP7FSR2Q6Poj1hnHUa2GoWmzXJd6qY=
 github.com/andybalholm/brotli v1.3.0/go.mod h1:rzTDkvFWvIrjDXZHkuS16NPggd91W3kUSvPlQ1pLaKY=
 github.com/klauspost/compress v1.20.5 h1:rJj5VjH4xQxbnLphg6eqUcDxRFCw1jpMdDY9qXlrwSs=
