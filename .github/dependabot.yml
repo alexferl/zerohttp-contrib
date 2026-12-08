@@ -1,0 +1,28 @@
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directories:
+      - "/adapters/*"
+      - "/extensions/*"
+      - "/middleware/*"
+      - "/storage"
+      - "/examples/adapters/*"
+      - "/examples/extensions/*"
+      - "/examples/middleware/*"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 20
+    groups:
+      zerohttp:
+        patterns:
+          - "github.com/alexferl/zerohttp*"
+        group-by: dependency-name
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns:
+          - "*"
