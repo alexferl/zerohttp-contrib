@@ -1,5 +1,5 @@
-github.com/alexferl/zerohttp v1.4.0 h1:YZ6raE/Y52rKcXoJCBCM/UjO0R2nGNMLSxPMoKB1Ois=
-github.com/alexferl/zerohttp v1.4.0/go.mod h1:6vuBFYrLVjQ9ESdY9zc5qq0anzMKd2kFV3eo8mD4ZOY=
+github.com/alexferl/zerohttp v1.4.1 h1:cIAWilvXSQcYz2HChljtXpqX8qnokb3AtOc3PPpKk0Q=
+github.com/alexferl/zerohttp v1.4.1/go.mod h1:6vuBFYrLVjQ9ESdY9zc5qq0anzMKd2kFV3eo8mD4ZOY=
 github.com/dunglas/httpsfv v1.1.2 h1:432E+FKy2DLMbVcZeAnOuM7nhyJ4vTiH7b9iXJ/Dkmc=
 github.com/dunglas/httpsfv v1.1.2/go.mod h1:zID2mqw9mFsnt7YC3vYQ9/cjq30q41W+1AnDwH8TiMg=
 github.com/quic-go/go-ossfuzz-seeds v0.1.0 h1:APacT+iIaNF6fd8AGEiN3bT/Jtkd2jz4v4TzM7MFjy0=

@@ -1,5 +1,5 @@
-github.com/alexferl/zerohttp v1.4.0 h1:YZ6raE/Y52rKcXoJCBCM/UjO0R2nGNMLSxPMoKB1Ois=
-github.com/alexferl/zerohttp v1.4.0/go.mod h1:6vuBFYrLVjQ9ESdY9zc5qq0anzMKd2kFV3eo8mD4ZOY=
+github.com/alexferl/zerohttp v1.4.1 h1:cIAWilvXSQcYz2HChljtXpqX8qnokb3AtOc3PPpKk0Q=
+github.com/alexferl/zerohttp v1.4.1/go.mod h1:6vuBFYrLVjQ9ESdY9zc5qq0anzMKd2kFV3eo8mD4ZOY=
 github.com/alicebob/miniredis/v2 v2.37.0 h1:RheObYW32G1aiJIj81XVt78ZHJpHonHLHW7OLIshq68=
 github.com/alicebob/miniredis/v2 v2.37.0/go.mod h1:TcL7YfarKPGDAthEtl5NBeHZfeUQj6OXMm/+iu5cLMM=
 github.com/bsm/ginkgo/v2 v2.12.0 h1:Ny8MWAHyOepLGlLKYmXG4IEkioBysk6GpaRTLC8zwWs=
