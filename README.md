@@ -52,6 +52,15 @@ storage/        # Storage adapters (Redis, etc.)
 
 Each subdirectory is an independent Go module with its own `go.mod`.
 
+## Releases
+
+Modules are versioned independently with tags in the form `<module>/vX.Y.Z`, for example `middleware/cache/v1.0.2`. Pushing a tag runs that module's tests and creates a GitHub release. Tags are signed locally:
+
+```bash
+git tag -s middleware/cache/v1.0.2 -m "middleware/cache v1.0.2"
+git push origin middleware/cache/v1.0.2
+```
+
 ## Reference Implementations
 
 The modules in this repository demonstrate how to integrate specific third-party libraries with zerohttp.
