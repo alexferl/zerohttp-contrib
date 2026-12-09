@@ -217,49 +217,68 @@ func (l *Loader) Value[T Scalar](flag, key string, def T, usage string) {
 	}
 }
 
+// TODO(v2): remove the typed scalar methods and getters covered by Value and
+// GetValue.
+
 // String registers a string flag and its config key.
+//
+// Deprecated: use Value[string] instead.
 func (l *Loader) String(flag, key, def, usage string) {
 	l.fs.String(flag, def, usage)
 	l.bind(flag, key, kindString, def)
 }
 
 // Bool registers a boolean flag and its config key.
+//
+// Deprecated: use Value[bool] instead.
 func (l *Loader) Bool(flag, key string, def bool, usage string) {
 	l.fs.Bool(flag, def, usage)
 	l.bind(flag, key, kindBool, def)
 }
 
 // Int registers an integer flag and its config key.
+//
+// Deprecated: use Value[int] instead.
 func (l *Loader) Int(flag, key string, def int, usage string) {
 	l.fs.Int(flag, def, usage)
 	l.bind(flag, key, kindInt, def)
 }
 
 // Int64 registers a 64-bit integer flag and its config key.
+//
+// Deprecated: use Value[int64] instead.
 func (l *Loader) Int64(flag, key string, def int64, usage string) {
 	l.fs.Int64(flag, def, usage)
 	l.bind(flag, key, kindInt64, def)
 }
 
 // Uint registers an unsigned integer flag and its config key.
+//
+// Deprecated: use Value[uint] instead.
 func (l *Loader) Uint(flag, key string, def uint, usage string) {
 	l.fs.Uint(flag, def, usage)
 	l.bind(flag, key, kindUint, def)
 }
 
 // Uint64 registers a 64-bit unsigned integer flag and its config key.
+//
+// Deprecated: use Value[uint64] instead.
 func (l *Loader) Uint64(flag, key string, def uint64, usage string) {
 	l.fs.Uint64(flag, def, usage)
 	l.bind(flag, key, kindUint64, def)
 }
 
 // Float64 registers a floating-point flag and its config key.
+//
+// Deprecated: use Value[float64] instead.
 func (l *Loader) Float64(flag, key string, def float64, usage string) {
 	l.fs.Float64(flag, def, usage)
 	l.bind(flag, key, kindFloat64, def)
 }
 
 // Duration registers a duration flag and its config key.
+//
+// Deprecated: use Value[time.Duration] instead.
 func (l *Loader) Duration(flag, key string, def time.Duration, usage string) {
 	l.fs.Duration(flag, def, usage)
 	l.bind(flag, key, kindDuration, def)
@@ -461,6 +480,8 @@ func (l *Loader) Load() error {
 	return nil
 }
 
+// TODO(v2): rename Get to Raw and reserve Get for generic typed access.
+
 // Get returns the effective value for key.
 func (l *Loader) Get(key string) any { return l.v.Get(key) }
 
@@ -519,27 +540,43 @@ func (l *Loader) GetValue[T Scalar](key string) T {
 }
 
 // GetString returns the effective string value for key.
+//
+// Deprecated: use GetValue[string] instead.
 func (l *Loader) GetString(key string) string { return l.v.GetString(key) }
 
 // GetBool returns the effective boolean value for key.
+//
+// Deprecated: use GetValue[bool] instead.
 func (l *Loader) GetBool(key string) bool { return l.v.GetBool(key) }
 
 // GetInt returns the effective integer value for key.
+//
+// Deprecated: use GetValue[int] instead.
 func (l *Loader) GetInt(key string) int { return l.v.GetInt(key) }
 
 // GetInt64 returns the effective 64-bit integer value for key.
+//
+// Deprecated: use GetValue[int64] instead.
 func (l *Loader) GetInt64(key string) int64 { return l.v.GetInt64(key) }
 
 // GetUint returns the effective unsigned integer value for key.
+//
+// Deprecated: use GetValue[uint] instead.
 func (l *Loader) GetUint(key string) uint { return l.v.GetUint(key) }
 
 // GetUint64 returns the effective 64-bit unsigned integer value for key.
+//
+// Deprecated: use GetValue[uint64] instead.
 func (l *Loader) GetUint64(key string) uint64 { return l.v.GetUint64(key) }
 
 // GetFloat64 returns the effective floating-point value for key.
+//
+// Deprecated: use GetValue[float64] instead.
 func (l *Loader) GetFloat64(key string) float64 { return l.v.GetFloat64(key) }
 
 // GetDuration returns the effective duration value for key.
+//
+// Deprecated: use GetValue[time.Duration] instead.
 func (l *Loader) GetDuration(key string) time.Duration { return l.v.GetDuration(key) }
 
 // GetStringSlice returns the effective string slice value for key. Comma

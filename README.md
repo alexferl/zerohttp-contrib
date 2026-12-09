@@ -24,9 +24,10 @@ can be registered explicitly or derived from a config struct with `Register`,
 and `Unmarshal` supports nested config structs with environment overrides for
 scalars, slices, and string-keyed maps. Scalars, slices, and maps use the
 generic `Value`, `Slice`, and `StringMap` registration methods and the
-`GetValue`, `GetSlice`, and `GetStringMap` getters. `IsExplicit` reports
-whether a value came from a flag, environment variable, or file, which supports
-computed defaults.
+`GetValue`, `GetSlice`, and `GetStringMap` getters. The typed scalar methods
+remain for compatibility but are deprecated in favor of the generic APIs.
+`IsExplicit` reports whether a value came from a flag, environment variable, or
+file, which supports computed defaults.
 
 | Type | Flags | Environment | File | Defaults |
 | --- | --- | --- | --- | --- |

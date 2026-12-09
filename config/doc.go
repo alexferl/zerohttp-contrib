@@ -9,8 +9,8 @@
 // Register flags explicitly and read the effective values after Load:
 //
 //	loader := config.New("myservice")
-//	loader.String("addr", "server.addr", ":8080", "HTTP listen address")
-//	loader.Bool("metrics-enabled", "metrics.enabled", true, "enable Prometheus metrics")
+//	loader.Value("addr", "server.addr", ":8080", "HTTP listen address")
+//	loader.Value("metrics-enabled", "metrics.enabled", true, "enable Prometheus metrics")
 //
 //	// Application-specific flags share the same flag set and do not need a
 //	// config key.
