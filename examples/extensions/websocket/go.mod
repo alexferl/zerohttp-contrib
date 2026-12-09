@@ -3,7 +3,7 @@ module github.com/alexferl/zerohttp-contrib/examples/extensions/websocket
 go 1.27.0
 
 require (
-	github.com/alexferl/zerohttp v1.6.0
+	github.com/alexferl/zerohttp v1.7.0
 	github.com/alexferl/zerohttp-contrib/extensions/websocket v1.0.1
 	github.com/gorilla/websocket v1.5.3
 )
