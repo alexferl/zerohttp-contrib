@@ -3,7 +3,7 @@ module github.com/alexferl/zerohttp-contrib/extensions/webtransport
 go 1.27.0
 
 require (
-	github.com/alexferl/zerohttp v1.4.1
+	github.com/alexferl/zerohttp v1.6.0
 	github.com/quic-go/quic-go v0.66.0
 	github.com/quic-go/webtransport-go v0.14.0
 )
