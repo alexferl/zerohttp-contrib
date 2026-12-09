@@ -45,7 +45,9 @@ func main() {
 		log.Fatalf("failed to connect to Redis: %s", err)
 	}
 
-	// Create TokenStore using lestrrat-go/jwx with Redis storage
+	// Create TokenStore using lestrrat-go/jwx with Redis storage. Redis
+	// implements storage.Locker, so NewAtomicTokenStore makes refresh token
+	// rotation single-use.
 	redisStorage := zstorage.NewRedisStorage(redisClient, zstorage.RedisStorageConfig{
 		KeyPrefix: "myapp:",
 	})
@@ -55,7 +57,7 @@ func main() {
 		Algorithm: jwa.HS256(),
 		Storage:   redisStorage,
 	}
-	tokenStore := jwtauth.NewTokenStore(cfg)
+	tokenStore := jwtauth.NewAtomicTokenStore(cfg)
 
 	jwtCfg := zjwtauth.Config{
 		Store:           tokenStore,

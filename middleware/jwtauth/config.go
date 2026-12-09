@@ -41,6 +41,9 @@ type Config struct {
 	// Required. Use zstorage.NewRedisStorage() for production, or any
 	// implementation of the storage.Storage interface (e.g. an in-memory
 	// stub for tests). The storage is wrapped internally by StorageAdapter.
+	//
+	// Use NewAtomicTokenStore for single-use refresh token rotation. It
+	// requires the storage to implement storage.Locker.
 	Storage storage.Storage
 
 	// Algorithm specifies the JWT signing algorithm.
@@ -90,9 +93,9 @@ type Config struct {
 	// TokenKeyFunc generates the storage key for a token from its claims.
 	// Default uses the following precedence:
 	//
-	//  1. "sub:jti" — preferred, JWT ID (RFC 7519 §4.1.7)
-	//  2. "sub:sid" — fallback if jti is absent, session ID claim
-	//  3. "sub:exp" — last resort; collision-prone for tokens issued within the same second
+	//  1. "sub:jti", preferred, JWT ID (RFC 7519 §4.1.7)
+	//  2. "sub:sid", fallback if jti is absent, session ID claim
+	//  3. "sub:exp", last resort; collision-prone for tokens issued within the same second
 	//
 	// Override this if your tokens use a different unique identifier scheme.
 	//

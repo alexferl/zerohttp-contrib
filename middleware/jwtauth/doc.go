@@ -10,6 +10,7 @@
 //   - kid-based key selection for key rotation
 //   - Independent expiration and not-before validation
 //   - Token revocation support using storage.Storage interface
+//   - Atomic single-use refresh token rotation with storage.Locker
 //   - Configurable token extraction from headers, cookies, or query params
 //
 // Storage Pattern:
@@ -43,18 +44,22 @@
 //	    KeyPrefix: "myapp:",
 //	})
 //
-//	// Create token store
+//	// Create token store. Redis implements storage.Locker, so the atomic
+//	// store makes refresh token rotation single-use.
 //	cfg := jwtauth.Config{
 //	    KeySet:  keySet,
 //	    Storage: storage,
 //	}
-//	tokenStore := jwtauth.NewTokenStore(cfg)
+//	tokenStore := jwtauth.NewAtomicTokenStore(cfg)
 //
 //	// Use with zerohttp
 //	jwtCfg := zjwtauth.Config{
 //	    Store: tokenStore,
 //	}
 //	app.Use(zjwtauth.New(jwtCfg))
+//
+// NewAtomicTokenStore requires the storage to implement storage.Locker. Use
+// NewTokenStore for backends that cannot provide atomic locking.
 //
 // Example usage with a custom storage.Storage implementation:
 //
