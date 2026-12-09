@@ -1,5 +1,5 @@
-github.com/alexferl/zerohttp v1.4.1 h1:cIAWilvXSQcYz2HChljtXpqX8qnokb3AtOc3PPpKk0Q=
-github.com/alexferl/zerohttp v1.4.1/go.mod h1:6vuBFYrLVjQ9ESdY9zc5qq0anzMKd2kFV3eo8mD4ZOY=
+github.com/alexferl/zerohttp v1.6.0 h1:JyrbOKtBEKSdcCq7iNoURrCa+eK5VoFOKUzzxbSdNXU=
+github.com/alexferl/zerohttp v1.6.0/go.mod h1:6vuBFYrLVjQ9ESdY9zc5qq0anzMKd2kFV3eo8mD4ZOY=
 github.com/cenkalti/backoff/v7 v7.0.3 h1:oJlXCmDgfNcGYViwioz1cZ1kHebejP4OLfJ/gqMQVWA=
 github.com/cenkalti/backoff/v7 v7.0.3/go.mod h1:qcKBGwsu4hpxHtQ8tWYsQ+ifzx2+sS+Xx/3jfe30lI8=
 github.com/cespare/xxhash/v2 v2.3.0 h1:UL815xU9SqsFlibzuggzjXhog7bL6oX9BbNZnL2UFvs=
