@@ -1,5 +1,5 @@
-github.com/alexferl/zerohttp v1.6.0 h1:JyrbOKtBEKSdcCq7iNoURrCa+eK5VoFOKUzzxbSdNXU=
-github.com/alexferl/zerohttp v1.6.0/go.mod h1:6vuBFYrLVjQ9ESdY9zc5qq0anzMKd2kFV3eo8mD4ZOY=
+github.com/alexferl/zerohttp v1.7.0 h1:n6XHTn96W21/qUk+4LhIgK06Cr+n3B2QGv/3Ds3ZvV8=
+github.com/alexferl/zerohttp v1.7.0/go.mod h1:6vuBFYrLVjQ9ESdY9zc5qq0anzMKd2kFV3eo8mD4ZOY=
 github.com/danielgtaylor/huma/v2 v2.41.0 h1:LqEFny+YOmAsLMxXa5mfT9sHAjhOd65pihHU49NOgYU=
 github.com/danielgtaylor/huma/v2 v2.41.0/go.mod h1:qScIxkbYjBqNOg21sN4nhT69CC9X8ydMr+/OdJSWqW8=
 github.com/fxamacker/cbor/v2 v2.10.0 h1:HVF3T5vYwLqO81ebPirWEPNv2SMrUMD3HLnKgEr6uWE=

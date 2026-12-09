@@ -3,7 +3,7 @@ module github.com/alexferl/zerohttp-contrib/examples/extensions/webtransport_aut
 go 1.27.0
 
 require (
-	github.com/alexferl/zerohttp v1.6.0
+	github.com/alexferl/zerohttp v1.7.0
 	github.com/alexferl/zerohttp-contrib/extensions/autocert v1.0.1
 	github.com/alexferl/zerohttp-contrib/extensions/webtransport v1.0.1
 	github.com/quic-go/quic-go v0.66.0
