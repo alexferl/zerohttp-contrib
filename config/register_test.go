@@ -350,6 +350,25 @@ func TestRegisterSkippedFieldKeepsExplicitRegistration(t *testing.T) {
 	}
 }
 
+type RegisterEmbeddedInt int
+
+type registerEmbeddedConfig struct {
+	RegisterEmbeddedInt
+}
+
+func TestRegisterSkipsAnonymousScalar(t *testing.T) {
+	isolate(t)
+
+	cfg := registerEmbeddedConfig{RegisterEmbeddedInt: 3}
+	l := New("app", WithArgs())
+	if err := l.Register(&cfg); err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+	if l.FlagSet().Lookup("") != nil {
+		t.Error("flag with an empty name was registered")
+	}
+}
+
 func TestRegisterRejectsNonStruct(t *testing.T) {
 	isolate(t)
 	l := New("app", WithArgs())

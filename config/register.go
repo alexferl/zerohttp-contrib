@@ -19,7 +19,7 @@ var durationType = reflect.TypeFor[time.Duration]()
 // `flag:"name"` to override the name, `flag:"-"` to skip the flag, and
 // `usage:"..."` for the flag description. A skipped supported field still
 // contributes its default. On a nested struct, `flag:"-"` skips flags for the
-// whole subtree.
+// whole subtree. Nil pointer fields are skipped.
 //
 // Register is optional. Explicit String, Bool, and related registrations can be
 // mixed with it, and an explicitly registered key wins.
@@ -94,6 +94,9 @@ func (l *Loader) registerStruct(rt reflect.Type, rv reflect.Value, prefix string
 }
 
 func (l *Loader) registerField(field reflect.StructField, fv reflect.Value, key string, registerFlag bool) error {
+	if key == "" {
+		return nil
+	}
 	flag, usage, skip := fieldFlag(field, key)
 	if _, ok := l.specs[key]; ok {
 		return nil

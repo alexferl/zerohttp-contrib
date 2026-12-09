@@ -235,6 +235,20 @@ func TestUnmarshalNonStructTarget(t *testing.T) {
 	}
 }
 
+func TestUnmarshalTypedNilTarget(t *testing.T) {
+	isolate(t)
+
+	l := New("app", WithArgs())
+	if err := l.Load(); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	var target *testConfig
+	if err := l.Unmarshal(target); err == nil {
+		t.Fatal("Unmarshal typed nil pointer succeeded")
+	}
+}
+
 func TestUnmarshalNilTarget(t *testing.T) {
 	isolate(t)
 

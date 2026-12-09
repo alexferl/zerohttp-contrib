@@ -418,6 +418,19 @@ func TestIsExplicit(t *testing.T) {
 	}
 }
 
+func TestRejectsNonStringConfigFlag(t *testing.T) {
+	isolate(t)
+
+	fs := pflag.NewFlagSet("app", pflag.ContinueOnError)
+	fs.Bool("config", false, "not a path")
+	l := New("app", WithArgs(), WithFlagSet(fs))
+
+	err := l.Load()
+	if err == nil || !strings.Contains(err.Error(), "must be a string") {
+		t.Fatalf("Load error = %v, want string flag error", err)
+	}
+}
+
 func TestWithFlagSet(t *testing.T) {
 	isolate(t)
 

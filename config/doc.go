@@ -55,9 +55,8 @@
 // --server-metrics-enabled. Use flag:"name" to override a name, flag:"-" to
 // skip a flag, and usage:"..." for help text. A skipped supported field keeps
 // its default, and flag:"-" on a nested struct skips flags for that whole
-// subtree. Explicit
-// registrations can be mixed with Register, and an explicitly registered key
-// wins.
+// subtree. Explicit registrations can be mixed with Register, and an
+// explicitly registered key wins.
 //
 // Environment variables use the upper-cased application name as a prefix and
 // the dotted TOML key with dots replaced by underscores, so server.addr reads

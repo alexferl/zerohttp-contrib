@@ -49,7 +49,9 @@ func WithArgs(args ...string) Option {
 }
 
 // WithFlagSet uses fs instead of a new flag set named after the application.
-// The loader adds a --config flag when fs does not already define one.
+// The loader adds a --config flag when fs does not already define one. An
+// existing --config flag must be a string flag; the loader reads it as the
+// config file path.
 func WithFlagSet(fs *pflag.FlagSet) Option {
 	return func(l *Loader) { l.fs = fs }
 }
@@ -77,7 +79,8 @@ type keySpec struct {
 // flags, and exposes the effective values.
 //
 // Flags override environment variables, environment variables override the
-// config file, and the config file overrides defaults.
+// config file, and the config file overrides defaults. A Loader is configured
+// and loaded once at startup; it is not safe for concurrent use.
 type Loader struct {
 	appName     string
 	envPrefix   string
@@ -241,6 +244,9 @@ func (l *Loader) Load() error {
 		return fmt.Errorf("parse flags: %w", err)
 	}
 
+	if f := l.fs.Lookup("config"); f != nil && f.Value.Type() != "string" {
+		return fmt.Errorf("--config flag must be a string")
+	}
 	path, _ := l.fs.GetString("config")
 	if path == "" {
 		path = os.Getenv(l.envPrefix + "_CONFIG")
