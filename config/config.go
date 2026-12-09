@@ -61,6 +61,8 @@ const (
 	kindBool
 	kindInt
 	kindInt64
+	kindUint
+	kindUint64
 	kindFloat64
 	kindDuration
 	kindStringSlice
@@ -173,6 +175,18 @@ func (l *Loader) Int64(flag, key string, def int64, usage string) {
 	l.bind(flag, key, kindInt64, def)
 }
 
+// Uint registers an unsigned integer flag and its config key.
+func (l *Loader) Uint(flag, key string, def uint, usage string) {
+	l.fs.Uint(flag, def, usage)
+	l.bind(flag, key, kindUint, def)
+}
+
+// Uint64 registers a 64-bit unsigned integer flag and its config key.
+func (l *Loader) Uint64(flag, key string, def uint64, usage string) {
+	l.fs.Uint64(flag, def, usage)
+	l.bind(flag, key, kindUint64, def)
+}
+
 // Float64 registers a floating-point flag and its config key.
 func (l *Loader) Float64(flag, key string, def float64, usage string) {
 	l.fs.Float64(flag, def, usage)
@@ -282,6 +296,12 @@ func (l *Loader) GetInt(key string) int { return l.v.GetInt(key) }
 // GetInt64 returns the effective 64-bit integer value for key.
 func (l *Loader) GetInt64(key string) int64 { return l.v.GetInt64(key) }
 
+// GetUint returns the effective unsigned integer value for key.
+func (l *Loader) GetUint(key string) uint { return l.v.GetUint(key) }
+
+// GetUint64 returns the effective 64-bit unsigned integer value for key.
+func (l *Loader) GetUint64(key string) uint64 { return l.v.GetUint64(key) }
+
 // GetFloat64 returns the effective floating-point value for key.
 func (l *Loader) GetFloat64(key string) float64 { return l.v.GetFloat64(key) }
 
@@ -305,9 +325,10 @@ func (l *Loader) GetStringSlice(key string) []string {
 func (l *Loader) IsSet(key string) bool { return l.v.IsSet(key) }
 
 // IsExplicit reports whether key was set by a changed flag, an environment
-// variable, or the config file, rather than only receiving a default. It is
-// useful for computed defaults: register a placeholder default, load, and
-// replace it when IsExplicit reports false.
+// variable, or the config file, rather than only receiving a default. It must
+// be called after Load. Values set directly on the underlying viper instance
+// are not tracked. IsExplicit is useful for computed defaults: register a
+// placeholder default, load, and replace it when IsExplicit reports false.
 func (l *Loader) IsExplicit(key string) bool {
 	if spec, ok := l.specs[key]; ok && l.fs.Changed(spec.flag) {
 		return true

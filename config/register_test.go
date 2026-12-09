@@ -123,6 +123,8 @@ type registerScalarConfig struct {
 	Int16      int16             `mapstructure:"int16"`
 	Int32      int32             `mapstructure:"int32"`
 	Int64      int64             `mapstructure:"int64"`
+	Uint       uint              `mapstructure:"uint"`
+	Uint64     uint64            `mapstructure:"uint64"`
 	Float32    float32           `mapstructure:"float32"`
 	Float64    float64           `mapstructure:"float64"`
 	Duration   time.Duration     `mapstructure:"duration"`
@@ -145,6 +147,8 @@ func TestRegisterScalarKinds(t *testing.T) {
 		Int16:      3,
 		Int32:      4,
 		Int64:      5,
+		Uint:       6,
+		Uint64:     7,
 		Float32:    1.5,
 		Float64:    2.5,
 		Duration:   3 * time.Second,
@@ -165,7 +169,7 @@ func TestRegisterScalarKinds(t *testing.T) {
 
 	for _, name := range []string{
 		"str", "bool", "int", "int8", "int16", "int32", "int64",
-		"float32", "float64", "duration", "list", "pointer",
+		"uint", "uint64", "float32", "float64", "duration", "list", "pointer",
 	} {
 		if l.FlagSet().Lookup(name) == nil {
 			t.Errorf("flag --%s is missing", name)
@@ -179,6 +183,12 @@ func TestRegisterScalarKinds(t *testing.T) {
 
 	if got := l.GetInt64("pointer"); got != 7 {
 		t.Errorf("pointer = %d, want 7", got)
+	}
+	if got := l.GetUint("uint"); got != 6 {
+		t.Errorf("uint = %d, want 6", got)
+	}
+	if got := l.GetUint64("uint64"); got != 7 {
+		t.Errorf("uint64 = %d, want 7", got)
 	}
 	if got := l.GetFloat64("float32"); got != 1.5 {
 		t.Errorf("float32 = %v, want 1.5", got)
@@ -238,6 +248,105 @@ func TestRegisterNilPointer(t *testing.T) {
 	err := l.Register(cfg)
 	if err == nil || !strings.Contains(err.Error(), "nil register target") {
 		t.Fatalf("Register error = %v, want nil target error", err)
+	}
+}
+
+type registerSkippedNested struct {
+	Count   int  `mapstructure:"count"`
+	Enabled bool `mapstructure:"enabled"`
+}
+
+type registerSkippedKinds struct {
+	Int8     int8          `mapstructure:"int8"`
+	Int16    int16         `mapstructure:"int16"`
+	Int32    int32         `mapstructure:"int32"`
+	Int64    int64         `mapstructure:"int64"`
+	Uint     uint          `mapstructure:"uint"`
+	Uint64   uint64        `mapstructure:"uint64"`
+	Float32  float32       `mapstructure:"float32"`
+	Float64  float64       `mapstructure:"float64"`
+	Duration time.Duration `mapstructure:"duration"`
+	Numbers  []int         `mapstructure:"numbers"`
+}
+
+type registerSkippedConfig struct {
+	Value  string                `mapstructure:"value" flag:"-"`
+	List   []string              `mapstructure:"list" flag:"-"`
+	Nested registerSkippedNested `mapstructure:"nested" flag:"-"`
+	Kinds  registerSkippedKinds  `mapstructure:"kinds" flag:"-"`
+}
+
+func TestRegisterSkippedFieldsKeepDefaults(t *testing.T) {
+	isolate(t)
+
+	cfg := registerSkippedConfig{
+		Value:  "default-value",
+		List:   []string{"a", "b"},
+		Nested: registerSkippedNested{Count: 3, Enabled: true},
+		Kinds: registerSkippedKinds{
+			Int8:     1,
+			Int16:    2,
+			Int32:    3,
+			Int64:    4,
+			Uint:     5,
+			Uint64:   6,
+			Float32:  1.5,
+			Float64:  2.5,
+			Duration: 3 * time.Second,
+			Numbers:  []int{1, 2},
+		},
+	}
+
+	l := New("app", WithArgs())
+	if err := l.Register(&cfg); err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+	if err := l.Load(); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	var out registerSkippedConfig
+	if err := l.Unmarshal(&out); err != nil {
+		t.Fatalf("Unmarshal: %v", err)
+	}
+	if out.Value != "default-value" {
+		t.Errorf("Value = %q, want default", out.Value)
+	}
+	if len(out.List) != 2 || out.List[0] != "a" || out.List[1] != "b" {
+		t.Errorf("List = %v, want default", out.List)
+	}
+	if out.Nested.Count != 3 || !out.Nested.Enabled {
+		t.Errorf("Nested = %+v, want defaults", out.Nested)
+	}
+	if out.Kinds.Int8 != 1 || out.Kinds.Int16 != 2 || out.Kinds.Int32 != 3 || out.Kinds.Int64 != 4 ||
+		out.Kinds.Uint != 5 || out.Kinds.Uint64 != 6 ||
+		out.Kinds.Float32 != 1.5 || out.Kinds.Float64 != 2.5 ||
+		out.Kinds.Duration != 3*time.Second {
+		t.Errorf("Kinds = %+v, want scalar defaults", out.Kinds)
+	}
+
+	for _, name := range []string{"value", "list", "nested-count", "nested-enabled", "kinds-uint"} {
+		if l.FlagSet().Lookup(name) != nil {
+			t.Errorf("flag --%s registered for a skipped field", name)
+		}
+	}
+}
+
+func TestRegisterSkippedFieldKeepsExplicitRegistration(t *testing.T) {
+	isolate(t)
+
+	cfg := registerSkippedConfig{Value: "struct-default"}
+	l := New("app", WithArgs())
+	l.String("custom", "value", "explicit-default", "explicit")
+
+	if err := l.Register(&cfg); err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+	if err := l.Load(); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if got := l.GetString("value"); got != "explicit-default" {
+		t.Errorf("value = %q, want explicit default", got)
 	}
 }
 

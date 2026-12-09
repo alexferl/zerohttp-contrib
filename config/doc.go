@@ -49,12 +49,15 @@
 //	    log.Fatal(err)
 //	}
 //
-// Register creates a flag for every scalar struct field. Names default to the
-// mapstructure key with dots and underscores replaced by hyphens, so
-// server.metrics_enabled becomes --server-metrics-enabled. Use flag:"name" to
-// override a name, flag:"-" to skip a field, and usage:"..." for help text.
-// Explicit registrations can be mixed with Register, and an explicitly
-// registered key wins.
+// Register creates a flag and default for every supported scalar field and for
+// string slices. Names default to the mapstructure key with dots and
+// underscores replaced by hyphens, so server.metrics_enabled becomes
+// --server-metrics-enabled. Use flag:"name" to override a name, flag:"-" to
+// skip a flag, and usage:"..." for help text. A skipped supported field keeps
+// its default, and flag:"-" on a nested struct skips flags for that whole
+// subtree. Explicit
+// registrations can be mixed with Register, and an explicitly registered key
+// wins.
 //
 // Environment variables use the upper-cased application name as a prefix and
 // the dotted TOML key with dots replaced by underscores, so server.addr reads
@@ -79,6 +82,6 @@
 // Alternatively, pass a flag set the application already built with
 // WithFlagSet.
 //
-// Unmarshal also binds environment variables for scalar struct fields,
-// including fields that have no flag and no default.
+// Unmarshal also binds environment variables for scalar fields and string
+// slices, including fields that have no flag and no default.
 package config
