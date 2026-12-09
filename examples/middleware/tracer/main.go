@@ -21,7 +21,6 @@ func main() {
 	defer shutdown()
 
 	app := zh.New(zh.Config{Tracer: ztracer.Config{TracerField: tracerImpl}})
-	app.Use(ztracer.New(tracerImpl))
 
 	app.GET("/", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
 		return zh.R.JSON(w, http.StatusOK, map[string]string{"message": "Hello!"})
