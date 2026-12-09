@@ -24,11 +24,20 @@ type testRouteConfig struct {
 	Path string `mapstructure:"path"`
 }
 
+type testEmbedded struct {
+	Region string `mapstructure:"region"`
+}
+
 type testConfig struct {
-	Server testServerConfig  `mapstructure:"server"`
-	Auth   testAuthConfig    `mapstructure:"auth"`
-	Tracer testTracerConfig  `mapstructure:"tracer"`
-	Routes []testRouteConfig `mapstructure:"routes"`
+	testEmbedded
+	Server   testServerConfig  `mapstructure:"server"`
+	Auth     testAuthConfig    `mapstructure:"auth"`
+	Tracer   testTracerConfig  `mapstructure:"tracer"`
+	Routes   []testRouteConfig `mapstructure:"routes"`
+	Ignored  string            `mapstructure:"-"`
+	Untagged string            `mapstructure:",omitempty"`
+	Ptr      *int              `mapstructure:"ptr"`
+	hidden   string
 }
 
 func TestUnmarshalBindsEnvironmentWithoutDefaults(t *testing.T) {
@@ -53,11 +62,14 @@ path = "/users"
 		t.Fatalf("Load: %v", err)
 	}
 
-	var cfg testConfig
+	cfg := testConfig{hidden: "keep"}
 	if err := l.Unmarshal(&cfg); err != nil {
 		t.Fatalf("Unmarshal: %v", err)
 	}
 
+	if cfg.hidden != "keep" {
+		t.Errorf("hidden = %q, want untouched", cfg.hidden)
+	}
 	if cfg.Server.Addr != "127.0.0.1:1111" {
 		t.Errorf("Server.Addr = %q", cfg.Server.Addr)
 	}
@@ -140,6 +152,21 @@ func TestUnmarshalSquash(t *testing.T) {
 	}
 	if cfg.Server.Addr != "127.0.0.1:7777" {
 		t.Errorf("Addr = %q, want squashed env value", cfg.Server.Addr)
+	}
+}
+
+func TestUnmarshalNonStructTarget(t *testing.T) {
+	isolate(t)
+
+	l := New("app", WithArgs())
+	if err := l.Load(); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	var target string
+	err := l.Unmarshal(&target)
+	if err == nil || !strings.Contains(err.Error(), "unmarshal config") {
+		t.Fatalf("Unmarshal error = %v, want non-struct target error", err)
 	}
 }
 

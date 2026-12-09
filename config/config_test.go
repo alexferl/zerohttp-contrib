@@ -230,6 +230,16 @@ func TestRejectsNonTOMLConfig(t *testing.T) {
 	}
 }
 
+func TestInvalidConfigFile(t *testing.T) {
+	dir := isolate(t)
+	writeConfig(t, dir, "config.toml", "addr = [\n")
+
+	l := New("app", WithArgs())
+	if err := l.Load(); err == nil || !strings.Contains(err.Error(), "read config file") {
+		t.Fatalf("Load error = %v, want read config file error", err)
+	}
+}
+
 func TestMissingExplicitConfig(t *testing.T) {
 	dir := isolate(t)
 	l := New("app", WithArgs("--config", filepath.Join(dir, "missing.toml")))
@@ -333,6 +343,52 @@ func TestExtraFlagsAndArgs(t *testing.T) {
 	}
 	if args := l.Args(); len(args) != 1 || args[0] != "serve" {
 		t.Errorf("Args = %v, want [serve]", args)
+	}
+}
+
+func TestOptionsAndAccessors(t *testing.T) {
+	isolate(t)
+
+	l := New("my-service",
+		WithArgs(),
+		WithEnvPrefix("CUSTOM"),
+		WithConfigName("settings"),
+		WithConfigType("toml"),
+		WithSearchPaths(t.TempDir()),
+	)
+	l.Int64("workers", "pool.workers", 4, "worker count")
+	l.Float64("ratio", "pool.ratio", 1.25, "worker ratio")
+
+	if err := l.Load(); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	if got := l.AppName(); got != "my-service" {
+		t.Errorf("AppName = %q, want my-service", got)
+	}
+	if got := l.EnvPrefix(); got != "CUSTOM" {
+		t.Errorf("EnvPrefix = %q, want CUSTOM", got)
+	}
+	if got, want := l.EnvName("pool.workers"), "CUSTOM_POOL_WORKERS"; got != want {
+		t.Errorf("EnvName = %q, want %q", got, want)
+	}
+	if l.Viper() == nil {
+		t.Error("Viper() = nil")
+	}
+	if got := l.Get("pool.workers"); got == nil {
+		t.Error("Get(pool.workers) = nil")
+	}
+	if got := l.GetInt64("pool.workers"); got != 4 {
+		t.Errorf("GetInt64 = %d, want 4", got)
+	}
+	if got := l.GetFloat64("pool.ratio"); got != 1.25 {
+		t.Errorf("GetFloat64 = %v, want 1.25", got)
+	}
+	if !l.IsSet("pool.workers") {
+		t.Error("IsSet(pool.workers) = false")
+	}
+	if l.IsSet("pool.missing") {
+		t.Error("IsSet(pool.missing) = true")
 	}
 }
 
