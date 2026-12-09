@@ -41,6 +41,9 @@ type Config struct {
 	// Required. Use zstorage.NewRedisStorage() for production, or any
 	// implementation of the storage.Storage interface (e.g. an in-memory
 	// stub for tests). The storage is wrapped internally by StorageAdapter.
+	//
+	// Use NewAtomicTokenStore for single-use refresh token rotation. It
+	// requires the storage to implement storage.Locker.
 	Storage storage.Storage
 
 	// Algorithm specifies the JWT signing algorithm.
@@ -90,9 +93,9 @@ type Config struct {
 	// TokenKeyFunc generates the storage key for a token from its claims.
 	// Default uses the following precedence:
 	//
-	//  1. "sub:jti" — preferred, JWT ID (RFC 7519 §4.1.7)
-	//  2. "sub:sid" — fallback if jti is absent, session ID claim
-	//  3. "sub:exp" — last resort; collision-prone for tokens issued within the same second
+	//  1. "sub:jti", preferred, JWT ID (RFC 7519 §4.1.7)
+	//  2. "sub:sid", fallback if jti is absent, session ID claim
+	//  3. "sub:exp", last resort; collision-prone for tokens issued within the same second
 	//
 	// Override this if your tokens use a different unique identifier scheme.
 	//
@@ -156,14 +159,14 @@ func defaultTokenKeyFunc(claims map[string]any) string {
 		return sub + ":" + sid
 	}
 
-	// last resort: exp (collision-prone but better than panicking)
-	exp, _ := claims["exp"].(int64)
-	if exp == 0 {
-		if f, ok := claims["exp"].(float64); ok {
-			exp = int64(f)
-		}
+	// last resort: exp (collision-prone but better than panicking). Return an
+	// empty key when there is no usable expiration so callers treat the token
+	// as non-consumable instead of collapsing tokens onto "sub:0".
+	exp, ok := claimExpiration(claims)
+	if !ok {
+		return ""
 	}
-	return sub + ":" + strconv.FormatInt(exp, 10)
+	return sub + ":" + strconv.FormatInt(exp.Unix(), 10)
 }
 
 // defaultKeySelector selects the key matching kid, or the first key in the set
