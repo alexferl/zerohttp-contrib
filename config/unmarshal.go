@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"os"
 	"reflect"
 	"strings"
 	"time"
@@ -13,10 +14,11 @@ var timeType = reflect.TypeFor[time.Time]()
 // after Load.
 //
 // Unlike plain viper.Unmarshal, Unmarshal also binds environment variables for
-// scalar fields in target, so fields without a flag and without a default still
-// pick up <PREFIX>_... values. Struct fields are traversed recursively using
-// mapstructure tags. Slices, maps, and arrays read from the config file or
-// viper defaults.
+// scalar fields and string slices in target, so fields without a flag and
+// without a default still pick up <PREFIX>_... values. String slices use
+// comma-separated environment values, matching the StringSlice flag syntax.
+// Struct fields are traversed recursively using mapstructure tags. Other
+// slices, maps, and arrays read from the config file or viper defaults.
 func (l *Loader) Unmarshal(target any) error {
 	if target == nil {
 		return fmt.Errorf("config: nil unmarshal target")
@@ -75,6 +77,20 @@ func (l *Loader) bindStructEnv(t reflect.Type, prefix string) error {
 			if err := l.v.BindEnv(key, env); err != nil {
 				return fmt.Errorf("bind %s to %s: %w", key, env, err)
 			}
+		case ft.Kind() == reflect.Slice && ft.Elem().Kind() == reflect.String:
+			if key == "" {
+				continue
+			}
+			env := os.Getenv(l.EnvName(key))
+			if env == "" {
+				continue
+			}
+			// A changed flag wins over the environment, matching the loader's
+			// documented precedence.
+			if spec, ok := l.specs[key]; ok && l.fs.Changed(spec.flag) {
+				continue
+			}
+			l.v.Set(key, splitList(env))
 		}
 	}
 
