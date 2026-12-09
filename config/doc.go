@@ -60,8 +60,11 @@
 //
 // Environment variables use the upper-cased application name as a prefix and
 // the dotted TOML key with dots replaced by underscores, so server.addr reads
-// APP_SERVER_ADDR. String slices use comma-separated values, for example
-// APP_CORS_ORIGINS=http://a,http://b.
+// APP_SERVER_ADDR. Slices use comma-separated values, for example
+// APP_CORS_ORIGINS=http://a,http://b. Maps use comma-separated key=value
+// pairs, for example APP_LABELS=env=prod,tier=web. JSON arrays and objects are
+// also accepted for any slice or map, including composite values, and allow
+// commas in values.
 //
 // IsExplicit reports whether a key came from a flag, an environment variable,
 // or the config file rather than only from a default. Use it when a default
@@ -81,6 +84,7 @@
 // Alternatively, pass a flag set the application already built with
 // WithFlagSet.
 //
-// Unmarshal also binds environment variables for scalar fields and string
-// slices, including fields that have no flag and no default.
+// Unmarshal also binds environment variables for scalar fields, slices of
+// scalar elements, and string-keyed maps with scalar values, including fields
+// that have no flag and no default.
 package config
