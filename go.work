@@ -4,6 +4,7 @@ use (
 	.
 	./adapters/huma
 	./adapters/zerolog
+	./config
 	./examples/adapters/huma
 	./examples/adapters/zerolog
 	./examples/extensions/autocert

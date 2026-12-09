@@ -3,6 +3,7 @@ updates:
   - package-ecosystem: gomod
     directories:
       - "/adapters/*"
+      - "/config"
       - "/extensions/*"
       - "/middleware/*"
       - "/storage"

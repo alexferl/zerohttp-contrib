@@ -1,0 +1,255 @@
+package config
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+type registerServerConfig struct {
+	Addr           string `mapstructure:"addr" flag:"addr" usage:"HTTP listen address"`
+	MetricsEnabled bool   `mapstructure:"metrics_enabled"`
+	Ignored        string `mapstructure:"ignored" flag:"-"`
+}
+
+type registerTracerConfig struct {
+	Enabled     bool   `mapstructure:"enabled"`
+	ServiceName string `mapstructure:"service_name" flag:"tracer-service-name"`
+}
+
+type registerConfig struct {
+	Server registerServerConfig `mapstructure:"server"`
+	Tracer registerTracerConfig `mapstructure:"tracer"`
+	Routes []testRouteConfig    `mapstructure:"routes"`
+}
+
+func TestRegisterFlagsAndDefaults(t *testing.T) {
+	isolate(t)
+
+	cfg := registerConfig{
+		Server: registerServerConfig{Addr: ":8080", MetricsEnabled: true, Ignored: "x"},
+		Tracer: registerTracerConfig{ServiceName: "app"},
+	}
+
+	l := New("app", WithArgs(
+		"--addr", "127.0.0.1:9999",
+		"--server-metrics-enabled=false",
+		"--tracer-enabled",
+	))
+	if err := l.Register(&cfg); err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+	if err := l.Load(); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	var out registerConfig
+	if err := l.Unmarshal(&out); err != nil {
+		t.Fatalf("Unmarshal: %v", err)
+	}
+
+	if out.Server.Addr != "127.0.0.1:9999" {
+		t.Errorf("Addr = %q, want flag value", out.Server.Addr)
+	}
+	if out.Server.MetricsEnabled {
+		t.Error("MetricsEnabled = true, want flag value false")
+	}
+	if out.Tracer.ServiceName != "app" {
+		t.Errorf("ServiceName = %q, want struct default", out.Tracer.ServiceName)
+	}
+	if !out.Tracer.Enabled {
+		t.Error("Enabled = false, want flag value true")
+	}
+
+	if l.FlagSet().Lookup("server-ignored") != nil {
+		t.Error("flag --server-ignored registered for a flag:\"-\" field")
+	}
+	if l.FlagSet().Lookup("addr") == nil ||
+		l.FlagSet().Lookup("server-metrics-enabled") == nil ||
+		l.FlagSet().Lookup("tracer-service-name") == nil {
+		t.Error("expected auto-registered flags are missing")
+	}
+}
+
+func TestRegisterFileAndEnvPrecedence(t *testing.T) {
+	dir := isolate(t)
+	writeConfig(t, dir, "config.toml", "[server]\naddr = \"127.0.0.1:1111\"\n")
+	t.Setenv("APP_TRACER_SERVICE_NAME", "env-service")
+
+	cfg := registerConfig{
+		Server: registerServerConfig{Addr: ":8080"},
+		Tracer: registerTracerConfig{ServiceName: "app"},
+	}
+
+	l := New("app", WithArgs())
+	if err := l.Register(&cfg); err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+	if err := l.Load(); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	var out registerConfig
+	if err := l.Unmarshal(&out); err != nil {
+		t.Fatalf("Unmarshal: %v", err)
+	}
+
+	if out.Server.Addr != "127.0.0.1:1111" {
+		t.Errorf("Addr = %q, want file value", out.Server.Addr)
+	}
+	if out.Tracer.ServiceName != "env-service" {
+		t.Errorf("ServiceName = %q, want env value", out.Tracer.ServiceName)
+	}
+}
+
+func TestRegisterRejectsFlagConflict(t *testing.T) {
+	isolate(t)
+
+	cfg := registerConfig{Server: registerServerConfig{Addr: ":8080"}}
+	l := New("app", WithArgs())
+	l.FlagSet().Bool("addr", false, "app flag")
+
+	err := l.Register(&cfg)
+	if err == nil || !strings.Contains(err.Error(), "already registered") {
+		t.Fatalf("Register error = %v, want flag conflict", err)
+	}
+}
+
+type registerScalarConfig struct {
+	Str        string            `mapstructure:"str"`
+	Bool       bool              `mapstructure:"bool"`
+	Int        int               `mapstructure:"int"`
+	Int8       int8              `mapstructure:"int8"`
+	Int16      int16             `mapstructure:"int16"`
+	Int32      int32             `mapstructure:"int32"`
+	Int64      int64             `mapstructure:"int64"`
+	Float32    float32           `mapstructure:"float32"`
+	Float64    float64           `mapstructure:"float64"`
+	Duration   time.Duration     `mapstructure:"duration"`
+	List       []string          `mapstructure:"list"`
+	Pointer    *int              `mapstructure:"pointer"`
+	NilPointer *string           `mapstructure:"nil_pointer"`
+	Structs    []testRouteConfig `mapstructure:"structs"`
+	hidden     string
+}
+
+func TestRegisterScalarKinds(t *testing.T) {
+	isolate(t)
+
+	pointer := 7
+	cfg := registerScalarConfig{
+		Str:        "value",
+		Bool:       true,
+		Int:        1,
+		Int8:       2,
+		Int16:      3,
+		Int32:      4,
+		Int64:      5,
+		Float32:    1.5,
+		Float64:    2.5,
+		Duration:   3 * time.Second,
+		List:       []string{"a", "b"},
+		Pointer:    &pointer,
+		NilPointer: nil,
+		Structs:    []testRouteConfig{{Name: "users"}},
+		hidden:     "skip",
+	}
+
+	l := New("app", WithArgs())
+	if err := l.Register(&cfg); err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+	if err := l.Load(); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	for _, name := range []string{
+		"str", "bool", "int", "int8", "int16", "int32", "int64",
+		"float32", "float64", "duration", "list", "pointer",
+	} {
+		if l.FlagSet().Lookup(name) == nil {
+			t.Errorf("flag --%s is missing", name)
+		}
+	}
+	for _, name := range []string{"nil-pointer", "structs", "hidden"} {
+		if l.FlagSet().Lookup(name) != nil {
+			t.Errorf("flag --%s registered for a field that should be skipped", name)
+		}
+	}
+
+	if got := l.GetInt64("pointer"); got != 7 {
+		t.Errorf("pointer = %d, want 7", got)
+	}
+	if got := l.GetFloat64("float32"); got != 1.5 {
+		t.Errorf("float32 = %v, want 1.5", got)
+	}
+	if got := l.GetDuration("duration"); got != 3*time.Second {
+		t.Errorf("duration = %v, want 3s", got)
+	}
+	if got := l.GetStringSlice("list"); len(got) != 2 || got[0] != "a" || got[1] != "b" {
+		t.Errorf("list = %v, want [a b]", got)
+	}
+}
+
+func TestRegisterSquash(t *testing.T) {
+	isolate(t)
+
+	type inner struct {
+		Region string `mapstructure:"region"`
+	}
+	type outer struct {
+		Inner inner `mapstructure:",squash"`
+	}
+
+	cfg := outer{Inner: inner{Region: "eu"}}
+	l := New("app", WithArgs())
+	if err := l.Register(&cfg); err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+	if l.FlagSet().Lookup("region") == nil {
+		t.Error("flag --region is missing for a squashed field")
+	}
+}
+
+func TestRegisterKeepsExplicitRegistration(t *testing.T) {
+	isolate(t)
+
+	cfg := registerConfig{Server: registerServerConfig{Addr: ":8080"}}
+	l := New("app", WithArgs())
+	l.String("custom-addr", "server.addr", ":9999", "explicit registration")
+
+	if err := l.Register(&cfg); err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+	if l.FlagSet().Lookup("addr") != nil {
+		t.Error("flag --addr registered despite an explicit registration for the key")
+	}
+	if got := l.GetString("server.addr"); got != ":9999" {
+		t.Errorf("server.addr = %q, want explicit default", got)
+	}
+}
+
+func TestRegisterNilPointer(t *testing.T) {
+	isolate(t)
+
+	var cfg *registerConfig
+	l := New("app", WithArgs())
+
+	err := l.Register(cfg)
+	if err == nil || !strings.Contains(err.Error(), "nil register target") {
+		t.Fatalf("Register error = %v, want nil target error", err)
+	}
+}
+
+func TestRegisterRejectsNonStruct(t *testing.T) {
+	isolate(t)
+	l := New("app", WithArgs())
+
+	err := l.Register(42)
+	if err == nil || !strings.Contains(err.Error(), "must be a struct") {
+		t.Fatalf("Register error = %v, want struct requirement", err)
+	}
+	if err := l.Register(nil); err == nil {
+		t.Fatal("Register(nil) succeeded")
+	}
+}

@@ -1,0 +1,71 @@
+// Package config loads application configuration from a TOML file,
+// environment variables, and command-line flags.
+//
+// It packages the conventions used by the zerohttp starter and examples:
+// an application name drives the environment prefix and the config file
+// search paths, flags override environment variables, environment variables
+// override the config file, and the config file overrides defaults.
+//
+// Register flags explicitly and read the effective values after Load:
+//
+//	loader := config.New("myservice")
+//	loader.String("addr", "server.addr", ":8080", "HTTP listen address")
+//	loader.Bool("metrics-enabled", "metrics.enabled", true, "enable Prometheus metrics")
+//
+//	// Application-specific flags share the same flag set and do not need a
+//	// config key.
+//	loader.FlagSet().Bool("debug", false, "enable debug endpoints")
+//
+//	if err := loader.Load(); err != nil {
+//	    if errors.Is(err, config.ErrHelp) {
+//	        return
+//	    }
+//	    log.Fatal(err)
+//	}
+//
+//	fmt.Println(loader.GetString("server.addr"))
+//	debug, _ := loader.FlagSet().GetBool("debug")
+//	fmt.Println(debug, loader.Args())
+//
+// Or derive the flags and defaults from a config struct:
+//
+//	type Config struct {
+//	    Server struct {
+//	        Addr string `mapstructure:"addr" flag:"addr" usage:"HTTP listen address"`
+//	    } `mapstructure:"server"`
+//	}
+//
+//	cfg := Config{}
+//	cfg.Server.Addr = ":8080" // defaults
+//
+//	loader := config.New("myservice")
+//	if err := loader.Register(&cfg); err != nil {
+//	    log.Fatal(err)
+//	}
+//	if err := loader.Load(); err != nil {
+//	    log.Fatal(err)
+//	}
+//	if err := loader.Unmarshal(&cfg); err != nil {
+//	    log.Fatal(err)
+//	}
+//
+// Register creates a flag for every scalar struct field. Names default to the
+// mapstructure key with dots and underscores replaced by hyphens, so
+// server.metrics_enabled becomes --server-metrics-enabled. Use flag:"name" to
+// override a name, flag:"-" to skip a field, and usage:"..." for help text.
+// Explicit registrations can be mixed with Register, and an explicitly
+// registered key wins.
+//
+// Environment variables use the upper-cased application name as a prefix and
+// the dotted TOML key with dots replaced by underscores, so server.addr reads
+// APP_SERVER_ADDR.
+//
+// The config file is selected by --config, then APP_CONFIG, then a config.toml
+// searched in ., /etc/myservice/, and $HOME/.config/myservice.
+//
+// Alternatively, pass a flag set the application already built with
+// WithFlagSet.
+//
+// Unmarshal also binds environment variables for scalar struct fields,
+// including fields that have no flag and no default.
+package config
