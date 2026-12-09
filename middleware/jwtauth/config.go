@@ -159,14 +159,14 @@ func defaultTokenKeyFunc(claims map[string]any) string {
 		return sub + ":" + sid
 	}
 
-	// last resort: exp (collision-prone but better than panicking)
-	exp, _ := claims["exp"].(int64)
-	if exp == 0 {
-		if f, ok := claims["exp"].(float64); ok {
-			exp = int64(f)
-		}
+	// last resort: exp (collision-prone but better than panicking). Return an
+	// empty key when there is no usable expiration so callers treat the token
+	// as non-consumable instead of collapsing tokens onto "sub:0".
+	exp, ok := claimExpiration(claims)
+	if !ok {
+		return ""
 	}
-	return sub + ":" + strconv.FormatInt(exp, 10)
+	return sub + ":" + strconv.FormatInt(exp.Unix(), 10)
 }
 
 // defaultKeySelector selects the key matching kid, or the first key in the set

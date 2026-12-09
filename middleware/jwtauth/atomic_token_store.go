@@ -56,13 +56,19 @@ func NewAtomicTokenStore(cfg Config) *AtomicTokenStore {
 	}
 }
 
-// Consume atomically checks and revokes the token and its session, and reports
+// Consume atomically checks and revokes the presented token, and reports
 // whether this caller performed the revocation.
 //
-// Claims without a usable token key or expiration return
+// When claims carry a sid, the session marker is authoritative and a
+// best-effort token marker is also written. Otherwise the token key is used.
+// Claims without a usable key or expiration return
 // jwtauth.ErrTokenNotConsumable. If another caller holds the consume lock,
 // Consume returns jwtauth.ErrConsumeInProgress so the handler can answer with
 // a retryable status instead of reporting the token as revoked.
+//
+// A storage operation that exceeds consumeTimeout leaves the lock held for
+// the remainder of its TTL, so retries can receive ErrConsumeInProgress until
+// the lock expires.
 func (s *AtomicTokenStore) Consume(ctx context.Context, claims map[string]any) (bool, error) {
 	key := s.config.TokenKeyFunc(claims)
 	sid, _ := claims["sid"].(string)
@@ -92,9 +98,9 @@ func (s *AtomicTokenStore) Consume(ctx context.Context, claims map[string]any) (
 		return false, jwtauth.ErrConsumeInProgress
 	}
 	defer func() {
-		// The operation timeout is shorter than the lock TTL. If it expired,
-		// the lock may already belong to another caller, so let the TTL clean
-		// it up instead of deleting someone else's lock.
+		// If the operation context expired, the process may have stalled past
+		// the lock TTL and another caller may own the lock now. Leave it to
+		// expire instead of deleting someone else's lock.
 		if opCtx.Err() != nil {
 			return
 		}
@@ -124,11 +130,15 @@ func (s *AtomicTokenStore) Consume(ctx context.Context, claims map[string]any) (
 	}
 
 	// IsRevoked checks the session first, so the session marker is
-	// authoritative for sid-bearing claims. Writing the token marker too
-	// would only create a partial-commit path if the second write failed.
+	// authoritative for sid-bearing claims. The token marker covers tokens
+	// that share the key but not the sid, so a failure only narrows that
+	// extra coverage.
 	if sid != "" {
 		if err := s.adapter.RevokeSession(opCtx, sid, ttl); err != nil {
 			return false, fmt.Errorf("failed to revoke session: %w", err)
+		}
+		if key != "" {
+			_ = s.adapter.RevokeToken(opCtx, key, ttl)
 		}
 	} else if key != "" {
 		if err := s.adapter.RevokeToken(opCtx, key, ttl); err != nil {

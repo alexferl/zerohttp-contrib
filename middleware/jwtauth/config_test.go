@@ -1,6 +1,7 @@
 package jwtauth
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/lestrrat-go/jwx/v3/jwa"
@@ -28,14 +29,14 @@ func TestDefaultTokenKeyFunc(t *testing.T) {
 		expected string
 	}{
 		{
-			name:     "empty claims returns colon",
+			name:     "empty claims returns empty key",
 			claims:   map[string]any{},
-			expected: ":0",
+			expected: "",
 		},
 		{
-			name:     "only sub claim",
+			name:     "only sub claim returns empty key",
 			claims:   map[string]any{"sub": "user123"},
-			expected: "user123:0",
+			expected: "",
 		},
 		{
 			name:     "jti takes precedence over sid and exp",
@@ -55,6 +56,16 @@ func TestDefaultTokenKeyFunc(t *testing.T) {
 		{
 			name:     "exp as float64",
 			claims:   map[string]any{"sub": "user123", "exp": float64(1234567890)},
+			expected: "user123:1234567890",
+		},
+		{
+			name:     "exp as int",
+			claims:   map[string]any{"sub": "user123", "exp": int(1234567890)},
+			expected: "user123:1234567890",
+		},
+		{
+			name:     "exp as json.Number",
+			claims:   map[string]any{"sub": "user123", "exp": json.Number("1234567890")},
 			expected: "user123:1234567890",
 		},
 		{

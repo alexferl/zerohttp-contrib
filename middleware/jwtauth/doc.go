@@ -61,6 +61,12 @@
 // NewAtomicTokenStore requires the storage to implement storage.Locker. Use
 // NewTokenStore for backends that cannot provide atomic locking.
 //
+// When a token carries a sid, Consume revokes that session for the remaining
+// lifetime of the presented token. Tokens that must be revoked together should
+// share the same lifetime, and revocation should use the longest-lived token
+// in the session. Preserving sid across refresh rotation makes the new token
+// inherit the session revocation.
+//
 // Example usage with a custom storage.Storage implementation:
 //
 //	cfg := jwtauth.Config{
