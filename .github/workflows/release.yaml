@@ -1,3 +1,7 @@
+# GitHub creates no push events when more than three tags arrive in a single
+# git push, so the tag trigger below silently does nothing for a larger batch.
+# Push at most three tags at a time, or release a tag by hand:
+#   gh workflow run release.yaml -f tag=middleware/cache/v1.0.4
 name: release
 
 on:
