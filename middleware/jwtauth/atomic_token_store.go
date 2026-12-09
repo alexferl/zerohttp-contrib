@@ -11,9 +11,12 @@ import (
 
 const (
 	consumeLockTTL       = 10 * time.Second
-	consumeTimeout       = 5 * time.Second
 	consumeUnlockTimeout = 2 * time.Second
 )
+
+// consumeTimeout is a variable so tests can exercise lock expiry during an
+// operation.
+var consumeTimeout = 5 * time.Second
 
 // AtomicTokenStore extends TokenStore with atomic refresh token consumption.
 // It implements the zerohttp jwtauth.ConsumingStore interface.
@@ -63,10 +66,15 @@ func NewAtomicTokenStore(cfg Config) *AtomicTokenStore {
 func (s *AtomicTokenStore) Consume(ctx context.Context, claims map[string]any) (bool, error) {
 	key := s.config.TokenKeyFunc(claims)
 	sid, _ := claims["sid"].(string)
-	ttl := s.calculateTTL(claims)
+	exp, hasExp := claimExpiration(claims)
 
-	if ttl <= 0 || (key == "" && sid == "") {
+	if !hasExp || (key == "" && sid == "") {
 		return false, jwtauth.ErrTokenNotConsumable
+	}
+
+	ttl := time.Until(exp)
+	if ttl <= 0 {
+		return false, nil
 	}
 
 	lockKey := s.consumeLockKey(key, sid)
@@ -84,6 +92,12 @@ func (s *AtomicTokenStore) Consume(ctx context.Context, claims map[string]any) (
 		return false, jwtauth.ErrConsumeInProgress
 	}
 	defer func() {
+		// The operation timeout is shorter than the lock TTL. If it expired,
+		// the lock may already belong to another caller, so let the TTL clean
+		// it up instead of deleting someone else's lock.
+		if opCtx.Err() != nil {
+			return
+		}
 		unlockCtx, unlockCancel := context.WithTimeout(context.WithoutCancel(ctx), consumeUnlockTimeout)
 		defer unlockCancel()
 		_ = s.locker.Unlock(unlockCtx, lockKey)
@@ -109,14 +123,14 @@ func (s *AtomicTokenStore) Consume(ctx context.Context, claims map[string]any) (
 		}
 	}
 
-	// Revoke the session first. It is the broader marker, so the token stays
-	// unusable even if the token marker write fails.
+	// IsRevoked checks the session first, so the session marker is
+	// authoritative for sid-bearing claims. Writing the token marker too
+	// would only create a partial-commit path if the second write failed.
 	if sid != "" {
 		if err := s.adapter.RevokeSession(opCtx, sid, ttl); err != nil {
 			return false, fmt.Errorf("failed to revoke session: %w", err)
 		}
-	}
-	if key != "" {
+	} else if key != "" {
 		if err := s.adapter.RevokeToken(opCtx, key, ttl); err != nil {
 			return false, fmt.Errorf("failed to revoke token: %w", err)
 		}

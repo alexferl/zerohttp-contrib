@@ -2,6 +2,7 @@ package jwtauth
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -430,19 +431,32 @@ func (s *TokenStore) validateTimes(token jwt.Token) error {
 	return nil
 }
 
-// calculateTTL calculates the remaining time until token expiration.
-func (s *TokenStore) calculateTTL(claims map[string]any) time.Duration {
-	var exp time.Time
-
+// claimExpiration reads the exp claim as a time.Time.
+func claimExpiration(claims map[string]any) (time.Time, bool) {
 	switch v := claims["exp"].(type) {
 	case int64:
-		exp = time.Unix(v, 0)
+		return time.Unix(v, 0), true
+	case int:
+		return time.Unix(int64(v), 0), true
 	case float64:
-		exp = time.Unix(int64(v), 0)
+		return time.Unix(int64(v), 0), true
+	case json.Number:
+		if i, err := v.Int64(); err == nil {
+			return time.Unix(i, 0), true
+		}
+		if f, err := v.Float64(); err == nil {
+			return time.Unix(int64(f), 0), true
+		}
 	case time.Time:
-		exp = v
-	default:
-		// No expiration set, return 0
+		return v, true
+	}
+	return time.Time{}, false
+}
+
+// calculateTTL calculates the remaining time until token expiration.
+func (s *TokenStore) calculateTTL(claims map[string]any) time.Duration {
+	exp, ok := claimExpiration(claims)
+	if !ok {
 		return 0
 	}
 

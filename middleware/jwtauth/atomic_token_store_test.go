@@ -2,7 +2,9 @@ package jwtauth
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -16,21 +18,36 @@ import (
 type atomicTestStorage struct {
 	mu           sync.Mutex
 	data         map[string][]byte
+	ttls         map[string]time.Duration
 	locks        map[string]bool
 	lockErr      error
 	getErr       error
 	setErr       error
+	getDelay     time.Duration
+	unlockCalled bool
 	unlockCtxErr error
 }
 
 func newAtomicTestStorage() *atomicTestStorage {
 	return &atomicTestStorage{
 		data:  make(map[string][]byte),
+		ttls:  make(map[string]time.Duration),
 		locks: make(map[string]bool),
 	}
 }
 
+func assertNoLocks(t *testing.T, backend *atomicTestStorage) {
+	t.Helper()
+	backend.mu.Lock()
+	held := len(backend.locks)
+	backend.mu.Unlock()
+	zhtest.AssertEqual(t, 0, held)
+}
+
 func (m *atomicTestStorage) Get(ctx context.Context, key string) ([]byte, bool, error) {
+	if m.getDelay > 0 {
+		time.Sleep(m.getDelay)
+	}
 	if err := ctx.Err(); err != nil {
 		return nil, false, err
 	}
@@ -43,7 +60,7 @@ func (m *atomicTestStorage) Get(ctx context.Context, key string) ([]byte, bool, 
 	return val, ok, nil
 }
 
-func (m *atomicTestStorage) Set(ctx context.Context, key string, val []byte, _ time.Duration) error {
+func (m *atomicTestStorage) Set(ctx context.Context, key string, val []byte, ttl time.Duration) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -53,6 +70,7 @@ func (m *atomicTestStorage) Set(ctx context.Context, key string, val []byte, _ t
 		return m.setErr
 	}
 	m.data[key] = val
+	m.ttls[key] = ttl
 	return nil
 }
 
@@ -86,6 +104,7 @@ func (m *atomicTestStorage) Lock(ctx context.Context, key string, _ time.Duratio
 func (m *atomicTestStorage) Unlock(ctx context.Context, key string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.unlockCalled = true
 	m.unlockCtxErr = ctx.Err()
 	if m.unlockCtxErr != nil {
 		return m.unlockCtxErr
@@ -147,8 +166,9 @@ func TestAtomicTokenStore_Consume(t *testing.T) {
 	zhtest.AssertNoError(t, err)
 	zhtest.AssertTrue(t, revoked)
 
-	zhtest.AssertTrue(t, backend.data["jwt:token:user123:token-id"] != nil)
 	zhtest.AssertTrue(t, backend.data["jwt:session:session-id"] != nil)
+	zhtest.AssertTrue(t, backend.data["jwt:token:user123:token-id"] == nil)
+	zhtest.AssertTrue(t, backend.ttls["jwt:session:session-id"] > 0)
 }
 
 func TestAtomicTokenStore_ConsumeAlreadyRevoked(t *testing.T) {
@@ -234,8 +254,8 @@ func TestAtomicTokenStore_ConsumeIncompleteClaims(t *testing.T) {
 			"jti": "token-id",
 			"exp": float64(time.Now().Add(-time.Minute).Unix()),
 		})
+		zhtest.AssertNoError(t, err)
 		zhtest.AssertFalse(t, consumed)
-		zhtest.AssertTrue(t, errors.Is(err, jwtauth.ErrTokenNotConsumable))
 	})
 
 	t.Run("empty key and sid", func(t *testing.T) {
@@ -271,6 +291,120 @@ func TestAtomicTokenStore_ConsumeSessionOnly(t *testing.T) {
 	zhtest.AssertNoError(t, err)
 	zhtest.AssertTrue(t, consumed)
 	zhtest.AssertTrue(t, backend.data["jwt:session:session-id"] != nil)
+	zhtest.AssertTrue(t, backend.ttls["jwt:session:session-id"] > 0)
+}
+
+func TestAtomicTokenStore_ConsumeKeyOnly(t *testing.T) {
+	backend := newAtomicTestStorage()
+	store := NewAtomicTokenStore(Config{
+		KeySet:  createTestKeySet(t),
+		Storage: backend,
+	})
+	claims := map[string]any{
+		"sub": "user123",
+		"jti": "token-id",
+		"exp": float64(time.Now().Add(time.Hour).Unix()),
+	}
+
+	consumed, err := store.Consume(context.Background(), claims)
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertTrue(t, consumed)
+	zhtest.AssertTrue(t, backend.data["jwt:token:user123:token-id"] != nil)
+	zhtest.AssertTrue(t, backend.ttls["jwt:token:user123:token-id"] > 0)
+	assertNoLocks(t, backend)
+}
+
+func TestAtomicTokenStore_ConsumeTokenRevokedWithSession(t *testing.T) {
+	backend := newAtomicTestStorage()
+	store := NewAtomicTokenStore(Config{
+		KeySet:  createTestKeySet(t),
+		Storage: backend,
+	})
+	ctx := context.Background()
+	claims := map[string]any{
+		"sub": "user123",
+		"jti": "token-id",
+		"sid": "session-id",
+		"exp": float64(time.Now().Add(time.Hour).Unix()),
+	}
+
+	zhtest.AssertNoError(t, store.adapter.RevokeToken(ctx, "user123:token-id", time.Hour))
+
+	consumed, err := store.Consume(ctx, claims)
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertFalse(t, consumed)
+	zhtest.AssertTrue(t, backend.data["jwt:session:session-id"] == nil)
+	assertNoLocks(t, backend)
+}
+
+func TestAtomicTokenStore_ConsumeLockKey(t *testing.T) {
+	store := NewAtomicTokenStore(Config{
+		KeySet:  createTestKeySet(t),
+		Storage: newAtomicTestStorage(),
+	})
+
+	shared := store.consumeLockKey("user123:jti1", "session-id")
+	zhtest.AssertEqual(t, shared, store.consumeLockKey("user123:jti2", "session-id"))
+	zhtest.AssertFalse(t, store.consumeLockKey("user123:jti1", "") == store.consumeLockKey("user123:jti2", ""))
+}
+
+func TestClaimExpiration(t *testing.T) {
+	exp := time.Now().Add(time.Hour).Truncate(time.Second)
+
+	tests := []struct {
+		name  string
+		value any
+	}{
+		{"int64", exp.Unix()},
+		{"int", int(exp.Unix())},
+		{"float64", float64(exp.Unix())},
+		{"json.Number int", json.Number(fmt.Sprintf("%d", exp.Unix()))},
+		{"json.Number float", json.Number(fmt.Sprintf("%d.0", exp.Unix()))},
+		{"time.Time", exp},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, ok := claimExpiration(map[string]any{"exp": tt.value})
+			zhtest.AssertTrue(t, ok)
+			zhtest.AssertTrue(t, got.Equal(exp))
+		})
+	}
+
+	_, ok := claimExpiration(map[string]any{})
+	zhtest.AssertFalse(t, ok)
+	_, ok = claimExpiration(map[string]any{"exp": "invalid"})
+	zhtest.AssertFalse(t, ok)
+}
+
+func TestAtomicTokenStore_ConsumeExpiredOperationDoesNotUnlock(t *testing.T) {
+	oldTimeout := consumeTimeout
+	consumeTimeout = 10 * time.Millisecond
+	defer func() { consumeTimeout = oldTimeout }()
+
+	backend := newAtomicTestStorage()
+	backend.getDelay = 30 * time.Millisecond
+	store := NewAtomicTokenStore(Config{
+		KeySet:  createTestKeySet(t),
+		Storage: backend,
+	})
+	claims := map[string]any{
+		"sub": "user123",
+		"jti": "token-id",
+		"sid": "session-id",
+		"exp": float64(time.Now().Add(time.Hour).Unix()),
+	}
+
+	consumed, err := store.Consume(context.Background(), claims)
+	zhtest.AssertFalse(t, consumed)
+	zhtest.AssertErrorContains(t, err, "failed to check session revocation")
+
+	lockKey := store.adapter.sessionKey("session-id") + ":consume-lock"
+	backend.mu.Lock()
+	held := backend.locks[lockKey]
+	unlockCalled := backend.unlockCalled
+	backend.mu.Unlock()
+	zhtest.AssertTrue(t, held)
+	zhtest.AssertFalse(t, unlockCalled)
 }
 
 func TestAtomicTokenStore_ConsumeLockInProgress(t *testing.T) {
@@ -310,6 +444,7 @@ func TestAtomicTokenStore_ConsumeErrors(t *testing.T) {
 		consumed, err := store.Consume(context.Background(), claims)
 		zhtest.AssertFalse(t, consumed)
 		zhtest.AssertErrorContains(t, err, "failed to lock token for consumption")
+		assertNoLocks(t, backend)
 	})
 
 	t.Run("session check error", func(t *testing.T) {
@@ -320,6 +455,7 @@ func TestAtomicTokenStore_ConsumeErrors(t *testing.T) {
 		consumed, err := store.Consume(context.Background(), claims)
 		zhtest.AssertFalse(t, consumed)
 		zhtest.AssertErrorContains(t, err, "failed to check session revocation")
+		assertNoLocks(t, backend)
 	})
 
 	t.Run("token check error", func(t *testing.T) {
@@ -335,6 +471,7 @@ func TestAtomicTokenStore_ConsumeErrors(t *testing.T) {
 		consumed, err := store.Consume(context.Background(), noSession)
 		zhtest.AssertFalse(t, consumed)
 		zhtest.AssertErrorContains(t, err, "failed to check token revocation")
+		assertNoLocks(t, backend)
 	})
 
 	t.Run("token revoke error", func(t *testing.T) {
@@ -350,6 +487,7 @@ func TestAtomicTokenStore_ConsumeErrors(t *testing.T) {
 		consumed, err := store.Consume(context.Background(), noSession)
 		zhtest.AssertFalse(t, consumed)
 		zhtest.AssertErrorContains(t, err, "failed to revoke token")
+		assertNoLocks(t, backend)
 	})
 
 	t.Run("session revoke error", func(t *testing.T) {
@@ -364,6 +502,7 @@ func TestAtomicTokenStore_ConsumeErrors(t *testing.T) {
 		consumed, err := store.Consume(context.Background(), claims)
 		zhtest.AssertFalse(t, consumed)
 		zhtest.AssertErrorContains(t, err, "failed to revoke session")
+		assertNoLocks(t, backend)
 	})
 }
 
