@@ -21,7 +21,10 @@ The `config` module packages the conventions used by the zerohttp starter and
 examples: the application name drives the environment prefix and config file
 search paths, and precedence is flags > environment > file > defaults. Flags
 can be registered explicitly or derived from a config struct with `Register`,
-and `Unmarshal` supports nested config structs with environment overrides.
+and `Unmarshal` supports nested config structs with environment overrides,
+including comma-separated string slices. `IsExplicit` reports whether a value
+came from a flag, environment variable, or file, which supports computed
+defaults.
 
 ## Adapters
 

@@ -58,7 +58,20 @@
 //
 // Environment variables use the upper-cased application name as a prefix and
 // the dotted TOML key with dots replaced by underscores, so server.addr reads
-// APP_SERVER_ADDR.
+// APP_SERVER_ADDR. String slices use comma-separated values, for example
+// APP_CORS_ORIGINS=http://a,http://b.
+//
+// IsExplicit reports whether a key came from a flag, an environment variable,
+// or the config file rather than only from a default. Use it when a default
+// depends on other settings:
+//
+//	loader.Bool("dev-mode", "server.dev_mode", false, "enable dev mode")
+//	if err := loader.Load(); err != nil {
+//	    log.Fatal(err)
+//	}
+//	if !loader.IsExplicit("server.dev_mode") {
+//	    // apply a computed default
+//	}
 //
 // The config file is selected by --config, then APP_CONFIG, then a config.toml
 // searched in ., /etc/myservice/, and $HOME/.config/myservice.

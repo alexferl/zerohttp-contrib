@@ -155,6 +155,71 @@ func TestUnmarshalSquash(t *testing.T) {
 	}
 }
 
+type sliceEnvConfig struct {
+	Cache struct {
+		Vary []string `mapstructure:"vary"`
+	} `mapstructure:"cache"`
+	Numbers []int `mapstructure:"numbers"`
+}
+
+func TestUnmarshalBindsStringSliceEnvironment(t *testing.T) {
+	dir := isolate(t)
+	writeConfig(t, dir, "config.toml", "[cache]\nvary = [\"file-a\", \"file-b\"]\n")
+	t.Setenv("APP_CACHE_VARY", "Accept-Encoding, Accept-Language")
+
+	l := New("app", WithArgs())
+	if err := l.Load(); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	var cfg sliceEnvConfig
+	if err := l.Unmarshal(&cfg); err != nil {
+		t.Fatalf("Unmarshal: %v", err)
+	}
+	if len(cfg.Cache.Vary) != 2 ||
+		cfg.Cache.Vary[0] != "Accept-Encoding" ||
+		cfg.Cache.Vary[1] != "Accept-Language" {
+		t.Errorf("Vary = %v, want environment values", cfg.Cache.Vary)
+	}
+}
+
+func TestUnmarshalSliceFlagOverridesEnvironment(t *testing.T) {
+	isolate(t)
+	t.Setenv("APP_CACHE_VARY", "env-a,env-b")
+
+	l := New("app", WithArgs("--vary", "flag-a,flag-b"))
+	l.StringSlice("vary", "cache.vary", nil, "vary headers")
+	if err := l.Load(); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	var cfg sliceEnvConfig
+	if err := l.Unmarshal(&cfg); err != nil {
+		t.Fatalf("Unmarshal: %v", err)
+	}
+	if len(cfg.Cache.Vary) != 2 || cfg.Cache.Vary[0] != "flag-a" || cfg.Cache.Vary[1] != "flag-b" {
+		t.Errorf("Vary = %v, want flag values", cfg.Cache.Vary)
+	}
+}
+
+func TestUnmarshalIgnoresNonStringSliceEnvironment(t *testing.T) {
+	isolate(t)
+	t.Setenv("APP_NUMBERS", "1,2")
+
+	l := New("app", WithArgs())
+	if err := l.Load(); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	var cfg sliceEnvConfig
+	if err := l.Unmarshal(&cfg); err != nil {
+		t.Fatalf("Unmarshal: %v", err)
+	}
+	if len(cfg.Numbers) != 0 {
+		t.Errorf("Numbers = %v, want file/default only", cfg.Numbers)
+	}
+}
+
 func TestUnmarshalNonStructTarget(t *testing.T) {
 	isolate(t)
 

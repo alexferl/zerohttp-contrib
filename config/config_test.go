@@ -26,6 +26,7 @@ func isolate(t *testing.T) string {
 		"APP_TRACER_SERVICE_NAME",
 		"APP_AUTH_JWT_SECRET",
 		"APP_ORIGIN_URLS",
+		"APP_CACHE_VARY",
 	} {
 		t.Setenv(key, "")
 	}
@@ -389,6 +390,31 @@ func TestOptionsAndAccessors(t *testing.T) {
 	}
 	if l.IsSet("pool.missing") {
 		t.Error("IsSet(pool.missing) = true")
+	}
+}
+
+func TestIsExplicit(t *testing.T) {
+	dir := isolate(t)
+	writeConfig(t, dir, "config.toml", "[tracer]\nservice_name = \"file-service\"\n")
+	t.Setenv("APP_METRICS_ADDR", "env-addr")
+
+	l := New("app", WithArgs("--addr", "flag-addr"))
+	l.String("addr", "server.addr", ":8080", "HTTP listen address")
+	l.String("metrics-addr", "metrics.addr", "default-addr", "metrics listen address")
+	l.String("tracer-service-name", "tracer.service_name", "default-service", "service name")
+	l.String("untouched", "untouched", "default", "untouched")
+
+	if err := l.Load(); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	for _, key := range []string{"server.addr", "metrics.addr", "tracer.service_name"} {
+		if !l.IsExplicit(key) {
+			t.Errorf("IsExplicit(%q) = false, want true", key)
+		}
+	}
+	if l.IsExplicit("untouched") {
+		t.Error("IsExplicit(untouched) = true, want false for a default")
 	}
 }
 

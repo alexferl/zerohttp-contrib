@@ -304,6 +304,20 @@ func (l *Loader) GetStringSlice(key string) []string {
 // IsSet reports whether key has an effective value.
 func (l *Loader) IsSet(key string) bool { return l.v.IsSet(key) }
 
+// IsExplicit reports whether key was set by a changed flag, an environment
+// variable, or the config file, rather than only receiving a default. It is
+// useful for computed defaults: register a placeholder default, load, and
+// replace it when IsExplicit reports false.
+func (l *Loader) IsExplicit(key string) bool {
+	if spec, ok := l.specs[key]; ok && l.fs.Changed(spec.flag) {
+		return true
+	}
+	if os.Getenv(l.EnvName(key)) != "" {
+		return true
+	}
+	return l.v.InConfig(key)
+}
+
 func splitList(value string) []string {
 	parts := strings.Split(value, ",")
 	out := make([]string, 0, len(parts))
