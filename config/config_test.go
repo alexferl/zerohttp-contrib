@@ -27,6 +27,15 @@ func isolate(t *testing.T) string {
 		"APP_AUTH_JWT_SECRET",
 		"APP_ORIGIN_URLS",
 		"APP_CACHE_VARY",
+		"APP_INTS",
+		"APP_FLOATS",
+		"APP_BOOLS",
+		"APP_DURATIONS",
+		"APP_LABELS",
+		"APP_COUNTS",
+		"APP_WAITS",
+		"APP_ROUTES",
+		"APP_GROUPS",
 	} {
 		t.Setenv(key, "")
 	}

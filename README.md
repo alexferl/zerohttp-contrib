@@ -21,10 +21,24 @@ The `config` module packages the conventions used by the zerohttp starter and
 examples: the application name drives the environment prefix and config file
 search paths, and precedence is flags > environment > file > defaults. Flags
 can be registered explicitly or derived from a config struct with `Register`,
-and `Unmarshal` supports nested config structs with environment overrides,
-including comma-separated string slices. `IsExplicit` reports whether a value
-came from a flag, environment variable, or file, which supports computed
-defaults.
+and `Unmarshal` supports nested config structs with environment overrides for
+scalars, slices, and string-keyed maps. Scalars, slices, and maps use the
+generic `Value`, `Slice`, and `StringMap` registration methods and the
+`GetValue`, `GetSlice`, and `GetStringMap` getters. The typed scalar methods
+remain for compatibility but are deprecated in favor of the generic APIs.
+`IsExplicit` reports whether a value came from a flag, environment variable, or
+file, which supports computed defaults.
+
+| Type | Flags | Environment | File | Defaults |
+| --- | --- | --- | --- | --- |
+| Scalars: string, bool, signed and unsigned integers, floats, durations | yes | yes | yes | yes |
+| `[]string` | yes | comma-separated or JSON array | yes | yes |
+| Other slices of scalar elements | no | comma-separated or JSON array | yes | non-nil values |
+| Maps with string keys and scalar values | no | `key=value` pairs or JSON object | yes | non-nil values |
+| Slices of structs, maps with composite values | no | JSON array or object | yes | non-nil values |
+| Arrays | no | no | yes | non-nil values |
+
+Use JSON arrays and objects when an environment value contains commas.
 
 ## Adapters
 

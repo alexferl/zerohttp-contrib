@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"reflect"
@@ -14,11 +15,13 @@ var timeType = reflect.TypeFor[time.Time]()
 // after Load.
 //
 // Unlike plain viper.Unmarshal, Unmarshal also binds environment variables for
-// scalar fields and string slices in target, so fields without a flag and
-// without a default still pick up <PREFIX>_... values. String slices use
-// comma-separated environment values, matching the StringSlice flag syntax.
-// Struct fields are traversed recursively using mapstructure tags. Other
-// slices, maps, and arrays read from the config file or viper defaults.
+// scalar fields, slices of scalar elements, and maps with string keys and
+// scalar values. Slices use comma-separated environment values, matching the
+// StringSlice flag syntax, and JSON arrays. Maps use comma-separated key=value
+// pairs and JSON objects. JSON also covers slices and maps with composite
+// values. Struct fields are traversed recursively using mapstructure tags.
+// Arrays and other composite fields read from the config file or viper
+// defaults.
 func (l *Loader) Unmarshal(target any) error {
 	if target == nil {
 		return fmt.Errorf("config: nil unmarshal target")
@@ -77,7 +80,7 @@ func (l *Loader) bindStructEnv(t reflect.Type, prefix string) error {
 			if err := l.v.BindEnv(key, env); err != nil {
 				return fmt.Errorf("bind %s to %s: %w", key, env, err)
 			}
-		case ft.Kind() == reflect.Slice && ft.Elem().Kind() == reflect.String:
+		case ft.Kind() == reflect.Slice:
 			if key == "" {
 				continue
 			}
@@ -90,11 +93,80 @@ func (l *Loader) bindStructEnv(t reflect.Type, prefix string) error {
 			if spec, ok := l.specs[key]; ok && l.fs.Changed(spec.flag) {
 				continue
 			}
-			l.v.Set(key, splitList(env))
+			values, ok, err := parseSliceEnv(env, isScalar(ft.Elem()))
+			if err != nil {
+				return fmt.Errorf("parse %s: %w", l.EnvName(key), err)
+			}
+			if ok {
+				l.v.Set(key, values)
+			}
+		case ft.Kind() == reflect.Map && ft.Key().Kind() == reflect.String:
+			if key == "" {
+				continue
+			}
+			env := os.Getenv(l.EnvName(key))
+			if env == "" {
+				continue
+			}
+			if spec, ok := l.specs[key]; ok && l.fs.Changed(spec.flag) {
+				continue
+			}
+			values, ok, err := parseMapEnv(env, isScalar(ft.Elem()))
+			if err != nil {
+				return fmt.Errorf("parse %s: %w", l.EnvName(key), err)
+			}
+			if ok {
+				l.v.Set(key, values)
+			}
 		}
 	}
 
 	return nil
+}
+
+func parseSliceEnv(value string, scalarElem bool) (any, bool, error) {
+	if strings.HasPrefix(strings.TrimSpace(value), "[") {
+		var values []any
+		if err := json.Unmarshal([]byte(value), &values); err != nil {
+			return nil, false, fmt.Errorf("parse JSON array: %w", err)
+		}
+		return values, true, nil
+	}
+	if !scalarElem {
+		return nil, false, nil
+	}
+	return splitList(value), true, nil
+}
+
+func parseMapEnv(value string, scalarVal bool) (any, bool, error) {
+	if strings.HasPrefix(strings.TrimSpace(value), "{") {
+		var values map[string]any
+		if err := json.Unmarshal([]byte(value), &values); err != nil {
+			return nil, false, fmt.Errorf("parse JSON object: %w", err)
+		}
+		return values, true, nil
+	}
+	if !scalarVal {
+		return nil, false, nil
+	}
+
+	out := make(map[string]string)
+	for pair := range strings.SplitSeq(value, ",") {
+		pair = strings.TrimSpace(pair)
+		if pair == "" {
+			continue
+		}
+		key, val, ok := strings.Cut(pair, "=")
+		key = strings.TrimSpace(key)
+		if !ok || key == "" {
+			return nil, false, fmt.Errorf("expected key=value pairs or a JSON object, got %q", pair)
+		}
+		out[key] = strings.TrimSpace(val)
+	}
+	if len(out) == 0 {
+		return nil, false, fmt.Errorf("expected key=value pairs or a JSON object, got %q", value)
+	}
+	return out, true, nil
 }
 
 func mapstructureName(field reflect.StructField) (name string, squash, skip bool) {

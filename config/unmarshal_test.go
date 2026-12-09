@@ -3,6 +3,7 @@ package config
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 type testServerConfig struct {
@@ -202,7 +203,7 @@ func TestUnmarshalSliceFlagOverridesEnvironment(t *testing.T) {
 	}
 }
 
-func TestUnmarshalIgnoresNonStringSliceEnvironment(t *testing.T) {
+func TestUnmarshalBindsNonStringSliceEnvironment(t *testing.T) {
 	isolate(t)
 	t.Setenv("APP_NUMBERS", "1,2")
 
@@ -215,8 +216,168 @@ func TestUnmarshalIgnoresNonStringSliceEnvironment(t *testing.T) {
 	if err := l.Unmarshal(&cfg); err != nil {
 		t.Fatalf("Unmarshal: %v", err)
 	}
-	if len(cfg.Numbers) != 0 {
-		t.Errorf("Numbers = %v, want file/default only", cfg.Numbers)
+	if len(cfg.Numbers) != 2 || cfg.Numbers[0] != 1 || cfg.Numbers[1] != 2 {
+		t.Errorf("Numbers = %v, want environment values", cfg.Numbers)
+	}
+}
+
+type collectionEnvConfig struct {
+	Ints      []int                    `mapstructure:"ints"`
+	Floats    []float64                `mapstructure:"floats"`
+	Bools     []bool                   `mapstructure:"bools"`
+	Durations []time.Duration          `mapstructure:"durations"`
+	Labels    map[string]string        `mapstructure:"labels"`
+	Counts    map[string]int           `mapstructure:"counts"`
+	Waits     map[string]time.Duration `mapstructure:"waits"`
+	Routes    []testRouteConfig        `mapstructure:"routes"`
+	Groups    map[string][]string      `mapstructure:"groups"`
+}
+
+func TestUnmarshalBindsCollectionEnvironment(t *testing.T) {
+	dir := isolate(t)
+	writeConfig(t, dir, "config.toml", "ints = [9]\n\n[labels]\nfile = \"value\"\n")
+	t.Setenv("APP_INTS", "1, 2")
+	t.Setenv("APP_FLOATS", "1.5, 2.5")
+	t.Setenv("APP_BOOLS", "true, false")
+	t.Setenv("APP_DURATIONS", "1s, 2m")
+	t.Setenv("APP_LABELS", "env=prod, tier=web")
+	t.Setenv("APP_COUNTS", "x=1, y=2")
+	t.Setenv("APP_WAITS", "fast=1s, slow=2m")
+	t.Setenv("APP_ROUTES", "ignored")
+
+	l := New("app", WithArgs())
+	if err := l.Load(); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	var cfg collectionEnvConfig
+	if err := l.Unmarshal(&cfg); err != nil {
+		t.Fatalf("Unmarshal: %v", err)
+	}
+
+	if len(cfg.Ints) != 2 || cfg.Ints[0] != 1 || cfg.Ints[1] != 2 {
+		t.Errorf("Ints = %v, want environment values", cfg.Ints)
+	}
+	if len(cfg.Floats) != 2 || cfg.Floats[0] != 1.5 || cfg.Floats[1] != 2.5 {
+		t.Errorf("Floats = %v, want environment values", cfg.Floats)
+	}
+	if len(cfg.Bools) != 2 || !cfg.Bools[0] || cfg.Bools[1] {
+		t.Errorf("Bools = %v, want environment values", cfg.Bools)
+	}
+	if len(cfg.Durations) != 2 || cfg.Durations[0] != time.Second || cfg.Durations[1] != 2*time.Minute {
+		t.Errorf("Durations = %v, want environment values", cfg.Durations)
+	}
+	if cfg.Labels["env"] != "prod" || cfg.Labels["tier"] != "web" {
+		t.Errorf("Labels = %v, want environment values", cfg.Labels)
+	}
+	if cfg.Counts["x"] != 1 || cfg.Counts["y"] != 2 {
+		t.Errorf("Counts = %v, want environment values", cfg.Counts)
+	}
+	if cfg.Waits["fast"] != time.Second || cfg.Waits["slow"] != 2*time.Minute {
+		t.Errorf("Waits = %v, want environment values", cfg.Waits)
+	}
+	if len(cfg.Routes) != 0 {
+		t.Errorf("Routes = %v, want struct slices left alone", cfg.Routes)
+	}
+}
+
+func TestUnmarshalBindsJSONCollectionEnvironment(t *testing.T) {
+	isolate(t)
+	t.Setenv("APP_INTS", "[3, 4]")
+	t.Setenv("APP_LABELS", `{"note":"a,b"}`)
+	t.Setenv("APP_COUNTS", `{"x":5}`)
+	t.Setenv("APP_ROUTES", `[{"name":"users","path":"/users"}]`)
+	t.Setenv("APP_GROUPS", `{"admins":["alice","bob"]}`)
+
+	l := New("app", WithArgs())
+	if err := l.Load(); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	var cfg collectionEnvConfig
+	if err := l.Unmarshal(&cfg); err != nil {
+		t.Fatalf("Unmarshal: %v", err)
+	}
+	if len(cfg.Ints) != 2 || cfg.Ints[0] != 3 || cfg.Ints[1] != 4 {
+		t.Errorf("Ints = %v, want JSON values", cfg.Ints)
+	}
+	if cfg.Labels["note"] != "a,b" {
+		t.Errorf("Labels = %v, want JSON values", cfg.Labels)
+	}
+	if cfg.Counts["x"] != 5 {
+		t.Errorf("Counts = %v, want JSON values", cfg.Counts)
+	}
+	if len(cfg.Routes) != 1 || cfg.Routes[0].Name != "users" || cfg.Routes[0].Path != "/users" {
+		t.Errorf("Routes = %+v, want JSON values", cfg.Routes)
+	}
+	if len(cfg.Groups["admins"]) != 2 ||
+		cfg.Groups["admins"][0] != "alice" ||
+		cfg.Groups["admins"][1] != "bob" {
+		t.Errorf("Groups = %v, want JSON values", cfg.Groups)
+	}
+}
+
+func TestUnmarshalRejectsInvalidJSONCollectionEnvironment(t *testing.T) {
+	t.Run("slice", func(t *testing.T) {
+		isolate(t)
+		t.Setenv("APP_INTS", "[1,")
+
+		l := New("app", WithArgs())
+		if err := l.Load(); err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		var cfg collectionEnvConfig
+		err := l.Unmarshal(&cfg)
+		if err == nil || !strings.Contains(err.Error(), "JSON array") {
+			t.Fatalf("Unmarshal error = %v, want JSON array error", err)
+		}
+	})
+
+	t.Run("map", func(t *testing.T) {
+		isolate(t)
+		t.Setenv("APP_LABELS", `{"a":`)
+
+		l := New("app", WithArgs())
+		if err := l.Load(); err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		var cfg collectionEnvConfig
+		err := l.Unmarshal(&cfg)
+		if err == nil || !strings.Contains(err.Error(), "JSON object") {
+			t.Fatalf("Unmarshal error = %v, want JSON object error", err)
+		}
+	})
+}
+
+func TestUnmarshalRejectsInvalidMapEnvironment(t *testing.T) {
+	isolate(t)
+	t.Setenv("APP_LABELS", "not-a-pair")
+
+	l := New("app", WithArgs())
+	if err := l.Load(); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	var cfg collectionEnvConfig
+	err := l.Unmarshal(&cfg)
+	if err == nil || !strings.Contains(err.Error(), "APP_LABELS") ||
+		!strings.Contains(err.Error(), "key=value") {
+		t.Fatalf("Unmarshal error = %v, want key=value error", err)
+	}
+}
+
+func TestUnmarshalRejectsInvalidMapValue(t *testing.T) {
+	isolate(t)
+	t.Setenv("APP_COUNTS", "x=not-an-int")
+
+	l := New("app", WithArgs())
+	if err := l.Load(); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	var cfg collectionEnvConfig
+	if err := l.Unmarshal(&cfg); err == nil {
+		t.Fatal("Unmarshal succeeded with an invalid map value")
 	}
 }
 

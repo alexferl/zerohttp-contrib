@@ -9,8 +9,8 @@
 // Register flags explicitly and read the effective values after Load:
 //
 //	loader := config.New("myservice")
-//	loader.String("addr", "server.addr", ":8080", "HTTP listen address")
-//	loader.Bool("metrics-enabled", "metrics.enabled", true, "enable Prometheus metrics")
+//	loader.Value("addr", "server.addr", ":8080", "HTTP listen address")
+//	loader.Value("metrics-enabled", "metrics.enabled", true, "enable Prometheus metrics")
 //
 //	// Application-specific flags share the same flag set and do not need a
 //	// config key.
@@ -49,6 +49,15 @@
 //	    log.Fatal(err)
 //	}
 //
+// Scalars, slices, and maps can also be registered and read generically:
+//
+//	loader.Value("port", "server.port", 8080, "HTTP port")
+//	loader.Slice("tags", "tags", []string{"a"}, "tags")
+//	loader.StringMap("labels", "labels", map[string]string{"env": "prod"}, "labels")
+//	fmt.Println(loader.GetValue[int]("server.port"))
+//	fmt.Println(loader.GetSlice[string]("tags"))
+//	fmt.Println(loader.GetStringMap[string]("labels"))
+//
 // Register creates a flag and default for every supported scalar field and for
 // string slices. Names default to the mapstructure key with dots and
 // underscores replaced by hyphens, so server.metrics_enabled becomes
@@ -60,8 +69,11 @@
 //
 // Environment variables use the upper-cased application name as a prefix and
 // the dotted TOML key with dots replaced by underscores, so server.addr reads
-// APP_SERVER_ADDR. String slices use comma-separated values, for example
-// APP_CORS_ORIGINS=http://a,http://b.
+// APP_SERVER_ADDR. Slices use comma-separated values, for example
+// APP_CORS_ORIGINS=http://a,http://b. Maps use comma-separated key=value
+// pairs, for example APP_LABELS=env=prod,tier=web. JSON arrays and objects are
+// also accepted for any slice or map, including composite values, and allow
+// commas in values.
 //
 // IsExplicit reports whether a key came from a flag, an environment variable,
 // or the config file rather than only from a default. Use it when a default
@@ -81,6 +93,7 @@
 // Alternatively, pass a flag set the application already built with
 // WithFlagSet.
 //
-// Unmarshal also binds environment variables for scalar fields and string
-// slices, including fields that have no flag and no default.
+// Unmarshal also binds environment variables for scalar fields, slices of
+// scalar elements, and string-keyed maps with scalar values, including fields
+// that have no flag and no default.
 package config
