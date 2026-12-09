@@ -4,7 +4,7 @@ go 1.27.0
 
 require (
 	github.com/alexferl/zerohttp v1.6.0
-	github.com/alexferl/zerohttp-contrib/middleware/jwtauth v1.0.1
+	github.com/alexferl/zerohttp-contrib/middleware/jwtauth v1.1.0
 	github.com/alexferl/zerohttp-contrib/storage v1.0.1
 	github.com/lestrrat-go/jwx/v3 v3.5.1
 	github.com/redis/go-redis/v9 v9.24.1
