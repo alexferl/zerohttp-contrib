@@ -421,6 +421,107 @@ func TestRegisterNilPointerStruct(t *testing.T) {
 	}
 }
 
+type registerCollectionConfig struct {
+	Strings   []string                 `mapstructure:"strings"`
+	Bools     []bool                   `mapstructure:"bools"`
+	Ints      []int                    `mapstructure:"ints"`
+	Int32s    []int32                  `mapstructure:"int32s"`
+	Int64s    []int64                  `mapstructure:"int64s"`
+	Uints     []uint                   `mapstructure:"uints"`
+	Float32s  []float32                `mapstructure:"float32s"`
+	Float64s  []float64                `mapstructure:"float64s"`
+	Durations []time.Duration          `mapstructure:"durations"`
+	Labels    map[string]string        `mapstructure:"labels"`
+	Counts    map[string]int           `mapstructure:"counts"`
+	BigCounts map[string]int64         `mapstructure:"big_counts"`
+	Waits     map[string]time.Duration `mapstructure:"waits"`
+	Groups    map[string][]string      `mapstructure:"groups"`
+	ByID      map[int]string           `mapstructure:"by_id"`
+	Array     [2]string                `mapstructure:"array"`
+}
+
+func TestRegisterCollections(t *testing.T) {
+	isolate(t)
+
+	cfg := registerCollectionConfig{
+		Strings:   []string{"a", "b"},
+		Bools:     []bool{true, false},
+		Ints:      []int{1, 2},
+		Int32s:    []int32{3, 4},
+		Int64s:    []int64{5, 6},
+		Uints:     []uint{7, 8},
+		Float32s:  []float32{1.5, 2.5},
+		Float64s:  []float64{3.5, 4.5},
+		Durations: []time.Duration{time.Second, 2 * time.Minute},
+		Labels:    map[string]string{"a": "b"},
+		Counts:    map[string]int{"x": 1},
+		BigCounts: map[string]int64{"y": 2},
+		Waits:     map[string]time.Duration{"fast": time.Second},
+		Groups:    map[string][]string{"admins": {"alice"}},
+		ByID:      map[int]string{1: "one"},
+		Array:     [2]string{"x", "y"},
+	}
+
+	l := New("app", WithArgs())
+	if err := l.Register(&cfg); err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+
+	for _, name := range []string{
+		"strings", "bools", "ints", "int32s", "int64s", "uints",
+		"float32s", "float64s", "durations", "labels", "counts", "big-counts",
+	} {
+		if l.FlagSet().Lookup(name) == nil {
+			t.Errorf("flag --%s is missing", name)
+		}
+	}
+	for _, name := range []string{"waits", "groups", "by-id", "array"} {
+		if l.FlagSet().Lookup(name) != nil {
+			t.Errorf("flag --%s registered for a field without a flag", name)
+		}
+	}
+
+	if err := l.Load(); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	var out registerCollectionConfig
+	if err := l.Unmarshal(&out); err != nil {
+		t.Fatalf("Unmarshal: %v", err)
+	}
+
+	if len(out.Ints) != 2 || out.Ints[0] != 1 || out.Ints[1] != 2 {
+		t.Errorf("Ints = %v", out.Ints)
+	}
+	if len(out.Int32s) != 2 || out.Int32s[0] != 3 || out.Int32s[1] != 4 {
+		t.Errorf("Int32s = %v", out.Int32s)
+	}
+	if len(out.Int64s) != 2 || out.Int64s[0] != 5 || out.Int64s[1] != 6 {
+		t.Errorf("Int64s = %v", out.Int64s)
+	}
+	if len(out.Durations) != 2 || out.Durations[0] != time.Second || out.Durations[1] != 2*time.Minute {
+		t.Errorf("Durations = %v", out.Durations)
+	}
+	if out.Labels["a"] != "b" || out.Counts["x"] != 1 || out.BigCounts["y"] != 2 {
+		t.Errorf("maps = %v %v %v", out.Labels, out.Counts, out.BigCounts)
+	}
+	if out.Waits["fast"] != time.Second {
+		t.Errorf("Waits = %v", out.Waits)
+	}
+	if len(out.Groups["admins"]) != 1 || out.Groups["admins"][0] != "alice" {
+		t.Errorf("Groups = %v", out.Groups)
+	}
+	if out.ByID[1] != "one" || out.Array[0] != "x" || out.Array[1] != "y" {
+		t.Errorf("ByID = %v, Array = %v", out.ByID, out.Array)
+	}
+
+	if got := l.GetSlice[int]("ints"); len(got) != 2 || got[0] != 1 || got[1] != 2 {
+		t.Errorf("GetSlice(ints) = %v", got)
+	}
+	if got := l.GetStringMap[time.Duration]("waits"); got["fast"] != time.Second {
+		t.Errorf("GetStringMap(waits) = %v", got)
+	}
+}
+
 func TestRegisterRejectsNonStruct(t *testing.T) {
 	isolate(t)
 	l := New("app", WithArgs())

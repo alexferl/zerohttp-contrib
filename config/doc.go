@@ -49,6 +49,15 @@
 //	    log.Fatal(err)
 //	}
 //
+// Scalars, slices, and maps can also be registered and read generically:
+//
+//	loader.Value("port", "server.port", 8080, "HTTP port")
+//	loader.Slice("tags", "tags", []string{"a"}, "tags")
+//	loader.StringMap("labels", "labels", map[string]string{"env": "prod"}, "labels")
+//	fmt.Println(loader.GetValue[int]("server.port"))
+//	fmt.Println(loader.GetSlice[string]("tags"))
+//	fmt.Println(loader.GetStringMap[string]("labels"))
+//
 // Register creates a flag and default for every supported scalar field and for
 // string slices. Names default to the mapstructure key with dots and
 // underscores replaced by hyphens, so server.metrics_enabled becomes

@@ -22,9 +22,11 @@ examples: the application name drives the environment prefix and config file
 search paths, and precedence is flags > environment > file > defaults. Flags
 can be registered explicitly or derived from a config struct with `Register`,
 and `Unmarshal` supports nested config structs with environment overrides for
-scalars, scalar slices, and string-keyed maps. `IsExplicit` reports whether a
-value came from a flag, environment variable, or file, which supports computed
-defaults.
+scalars, slices, and string-keyed maps. Scalars, slices, and maps use the
+generic `Value`, `Slice`, and `StringMap` registration methods and the
+`GetValue`, `GetSlice`, and `GetStringMap` getters. `IsExplicit` reports
+whether a value came from a flag, environment variable, or file, which supports
+computed defaults.
 
 | Type | Flags | Environment | File | Defaults |
 | --- | --- | --- | --- | --- |

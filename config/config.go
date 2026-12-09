@@ -5,10 +5,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/spf13/cast"
 	"github.com/spf13/pflag"
 	"github.com/spf13/viper"
 )
@@ -68,7 +70,27 @@ const (
 	kindFloat64
 	kindDuration
 	kindStringSlice
+	kindCollection
+	kindMap
 )
+
+// Scalar is the set of scalar types accepted by Value and GetValue.
+type Scalar interface {
+	~string | ~bool |
+		~int | ~int8 | ~int16 | ~int32 | ~int64 |
+		~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64 |
+		~float32 | ~float64
+}
+
+// SliceElement is the set of element types accepted by Slice and GetSlice.
+type SliceElement interface {
+	~string | ~bool | ~int | ~int32 | ~int64 | ~uint | ~float32 | ~float64
+}
+
+// MapElement is the set of value types accepted by StringMap and GetStringMap.
+type MapElement interface {
+	~string | ~int | ~int64
+}
 
 type keySpec struct {
 	flag string
@@ -154,6 +176,47 @@ func (l *Loader) Viper() *viper.Viper { return l.v }
 // string when no file was found. It is populated by Load.
 func (l *Loader) ConfigPath() string { return l.configPath }
 
+// Value registers a scalar flag and its config key. T is one of the types in
+// Scalar. time.Duration uses duration syntax such as 1s.
+func (l *Loader) Value[T Scalar](flag, key string, def T, usage string) {
+	rt := reflect.TypeFor[T]()
+	rv := reflect.ValueOf(def)
+	switch rt.Kind() {
+	case reflect.String:
+		l.fs.String(flag, rv.String(), usage)
+		l.bind(flag, key, kindString, rv.String())
+	case reflect.Bool:
+		l.fs.Bool(flag, rv.Bool(), usage)
+		l.bind(flag, key, kindBool, rv.Bool())
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32:
+		value := int(rv.Int())
+		l.fs.Int(flag, value, usage)
+		l.bind(flag, key, kindInt, value)
+	case reflect.Int64:
+		if rt == durationType {
+			value := time.Duration(rv.Int())
+			l.fs.Duration(flag, value, usage)
+			l.bind(flag, key, kindDuration, value)
+		} else {
+			value := rv.Int()
+			l.fs.Int64(flag, value, usage)
+			l.bind(flag, key, kindInt64, value)
+		}
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32:
+		value := uint(rv.Uint())
+		l.fs.Uint(flag, value, usage)
+		l.bind(flag, key, kindUint, value)
+	case reflect.Uint64:
+		value := rv.Uint()
+		l.fs.Uint64(flag, value, usage)
+		l.bind(flag, key, kindUint64, value)
+	case reflect.Float32, reflect.Float64:
+		value := rv.Float()
+		l.fs.Float64(flag, value, usage)
+		l.bind(flag, key, kindFloat64, value)
+	}
+}
+
 // String registers a string flag and its config key.
 func (l *Loader) String(flag, key, def, usage string) {
 	l.fs.String(flag, def, usage)
@@ -207,6 +270,117 @@ func (l *Loader) Duration(flag, key string, def time.Duration, usage string) {
 func (l *Loader) StringSlice(flag, key string, def []string, usage string) {
 	l.fs.StringSlice(flag, def, usage)
 	l.bind(flag, key, kindStringSlice, def)
+}
+
+// Slice registers a comma-separated slice flag and its config key. T is one of
+// the types in SliceElement. []time.Duration uses duration syntax such as 1s.
+func (l *Loader) Slice[T SliceElement](flag, key string, def []T, usage string) {
+	rt := reflect.TypeFor[T]()
+	rv := reflect.ValueOf(def)
+	switch rt.Kind() {
+	case reflect.String:
+		values := make([]string, rv.Len())
+		for i := range values {
+			values[i] = rv.Index(i).String()
+		}
+		l.fs.StringSlice(flag, values, usage)
+		l.bind(flag, key, kindCollection, values)
+	case reflect.Bool:
+		values := make([]bool, rv.Len())
+		for i := range values {
+			values[i] = rv.Index(i).Bool()
+		}
+		l.fs.BoolSlice(flag, values, usage)
+		l.bind(flag, key, kindCollection, values)
+	case reflect.Int:
+		values := make([]int, rv.Len())
+		for i := range values {
+			values[i] = int(rv.Index(i).Int())
+		}
+		l.fs.IntSlice(flag, values, usage)
+		l.bind(flag, key, kindCollection, values)
+	case reflect.Int32:
+		values := make([]int32, rv.Len())
+		for i := range values {
+			values[i] = int32(rv.Index(i).Int())
+		}
+		l.fs.Int32Slice(flag, values, usage)
+		l.bind(flag, key, kindCollection, values)
+	case reflect.Int64:
+		if rt == durationType {
+			values := make([]time.Duration, rv.Len())
+			for i := range values {
+				values[i] = time.Duration(rv.Index(i).Int())
+			}
+			l.fs.DurationSlice(flag, values, usage)
+			l.bind(flag, key, kindCollection, values)
+		} else {
+			values := make([]int64, rv.Len())
+			for i := range values {
+				values[i] = rv.Index(i).Int()
+			}
+			l.fs.Int64Slice(flag, values, usage)
+			l.bind(flag, key, kindCollection, values)
+		}
+	case reflect.Uint:
+		values := make([]uint, rv.Len())
+		for i := range values {
+			values[i] = uint(rv.Index(i).Uint())
+		}
+		l.fs.UintSlice(flag, values, usage)
+		l.bind(flag, key, kindCollection, values)
+	case reflect.Float32:
+		values := make([]float32, rv.Len())
+		for i := range values {
+			values[i] = float32(rv.Index(i).Float())
+		}
+		l.fs.Float32Slice(flag, values, usage)
+		l.bind(flag, key, kindCollection, values)
+	case reflect.Float64:
+		values := make([]float64, rv.Len())
+		for i := range values {
+			values[i] = rv.Index(i).Float()
+		}
+		l.fs.Float64Slice(flag, values, usage)
+		l.bind(flag, key, kindCollection, values)
+	}
+}
+
+// StringMap registers a string-keyed map flag and its config key. T is one of
+// the types in MapElement. time.Duration values have no flag and are left to
+// the config file, environment, or default.
+func (l *Loader) StringMap[T MapElement](flag, key string, def map[string]T, usage string) {
+	rt := reflect.TypeFor[T]()
+	rv := reflect.ValueOf(def)
+	switch rt.Kind() {
+	case reflect.String:
+		values := make(map[string]string, rv.Len())
+		for _, k := range rv.MapKeys() {
+			values[k.String()] = rv.MapIndex(k).String()
+		}
+		l.fs.StringToString(flag, values, usage)
+		l.bind(flag, key, kindMap, values)
+	case reflect.Int:
+		values := make(map[string]int, rv.Len())
+		for _, k := range rv.MapKeys() {
+			values[k.String()] = int(rv.MapIndex(k).Int())
+		}
+		l.fs.StringToInt(flag, values, usage)
+		l.bind(flag, key, kindMap, values)
+	case reflect.Int64:
+		if rt == durationType {
+			if def != nil {
+				l.v.SetDefault(key, def)
+			}
+			return
+		}
+		values := make(map[string]int64, rv.Len())
+		for _, k := range rv.MapKeys() {
+			values[k.String()] = rv.MapIndex(k).Int()
+		}
+		l.fs.StringToInt64(flag, values, usage)
+		l.bind(flag, key, kindMap, values)
+	}
 }
 
 func (l *Loader) bind(flag, key string, kind valueKind, def any) {
@@ -290,6 +464,60 @@ func (l *Loader) Load() error {
 // Get returns the effective value for key.
 func (l *Loader) Get(key string) any { return l.v.Get(key) }
 
+// GetValue returns the effective scalar value for key. T is one of the types in
+// Scalar.
+func (l *Loader) GetValue[T Scalar](key string) T {
+	rt := reflect.TypeFor[T]()
+	if spec, ok := l.specs[key]; ok && l.fs.Changed(spec.flag) {
+		var value any
+		switch rt.Kind() {
+		case reflect.String:
+			value, _ = l.fs.GetString(spec.flag)
+		case reflect.Bool:
+			value, _ = l.fs.GetBool(spec.flag)
+		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32:
+			value, _ = l.fs.GetInt(spec.flag)
+		case reflect.Int64:
+			if rt == durationType {
+				value, _ = l.fs.GetDuration(spec.flag)
+			} else {
+				value, _ = l.fs.GetInt64(spec.flag)
+			}
+		case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32:
+			value, _ = l.fs.GetUint(spec.flag)
+		case reflect.Uint64:
+			value, _ = l.fs.GetUint64(spec.flag)
+		case reflect.Float32, reflect.Float64:
+			value, _ = l.fs.GetFloat64(spec.flag)
+		}
+		return convertValue[T](value)
+	}
+
+	raw := l.v.Get(key)
+	var value any
+	switch rt.Kind() {
+	case reflect.String:
+		value, _ = cast.ToStringE(raw)
+	case reflect.Bool:
+		value, _ = cast.ToBoolE(raw)
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32:
+		value, _ = cast.ToIntE(raw)
+	case reflect.Int64:
+		if rt == durationType {
+			value, _ = cast.ToDurationE(raw)
+		} else {
+			value, _ = cast.ToInt64E(raw)
+		}
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32:
+		value, _ = cast.ToUintE(raw)
+	case reflect.Uint64:
+		value, _ = cast.ToUint64E(raw)
+	case reflect.Float32, reflect.Float64:
+		value, _ = cast.ToFloat64E(raw)
+	}
+	return convertValue[T](value)
+}
+
 // GetString returns the effective string value for key.
 func (l *Loader) GetString(key string) string { return l.v.GetString(key) }
 
@@ -325,6 +553,149 @@ func (l *Loader) GetStringSlice(key string) []string {
 		return splitList(env)
 	}
 	return l.v.GetStringSlice(key)
+}
+
+// GetSlice returns the effective slice value for key. T is one of the types in
+// SliceElement.
+func (l *Loader) GetSlice[T SliceElement](key string) []T {
+	rt := reflect.TypeFor[T]()
+	if spec, ok := l.specs[key]; ok && l.fs.Changed(spec.flag) {
+		var values any
+		switch rt.Kind() {
+		case reflect.String:
+			values, _ = l.fs.GetStringSlice(spec.flag)
+		case reflect.Bool:
+			values, _ = l.fs.GetBoolSlice(spec.flag)
+		case reflect.Int:
+			values, _ = l.fs.GetIntSlice(spec.flag)
+		case reflect.Int32:
+			values, _ = l.fs.GetInt32Slice(spec.flag)
+		case reflect.Int64:
+			if rt == durationType {
+				values, _ = l.fs.GetDurationSlice(spec.flag)
+			} else {
+				values, _ = l.fs.GetInt64Slice(spec.flag)
+			}
+		case reflect.Uint:
+			values, _ = l.fs.GetUintSlice(spec.flag)
+		case reflect.Float32:
+			values, _ = l.fs.GetFloat32Slice(spec.flag)
+		case reflect.Float64:
+			values, _ = l.fs.GetFloat64Slice(spec.flag)
+		}
+		return convertSlice[T](values)
+	}
+
+	var raw any
+	switch rt.Kind() {
+	case reflect.String:
+		raw, _ = cast.ToStringSliceE(l.v.Get(key))
+	case reflect.Bool:
+		raw, _ = cast.ToBoolSliceE(l.v.Get(key))
+	case reflect.Int:
+		raw, _ = cast.ToIntSliceE(l.v.Get(key))
+	case reflect.Int32:
+		raw, _ = cast.ToInt32SliceE(l.v.Get(key))
+	case reflect.Int64:
+		if rt == durationType {
+			raw, _ = cast.ToDurationSliceE(l.v.Get(key))
+		} else {
+			raw, _ = cast.ToInt64SliceE(l.v.Get(key))
+		}
+	case reflect.Uint:
+		raw, _ = cast.ToUintSliceE(l.v.Get(key))
+	case reflect.Float32:
+		raw, _ = cast.ToFloat32SliceE(l.v.Get(key))
+	case reflect.Float64:
+		raw, _ = cast.ToFloat64SliceE(l.v.Get(key))
+	}
+
+	return convertSlice[T](raw)
+}
+
+func convertValue[T any](value any) T {
+	var zero T
+	rv := reflect.ValueOf(value)
+	if !rv.IsValid() {
+		return zero
+	}
+	return rv.Convert(reflect.TypeFor[T]()).Interface().(T)
+}
+
+func convertSlice[T any](values any) []T {
+	rv := reflect.ValueOf(values)
+	if !rv.IsValid() {
+		return nil
+	}
+	rt := reflect.TypeFor[T]()
+	out := make([]T, rv.Len())
+	for i := range out {
+		out[i] = rv.Index(i).Convert(rt).Interface().(T)
+	}
+	return out
+}
+
+func convertMap[T any](values any) map[string]T {
+	rv := reflect.ValueOf(values)
+	if !rv.IsValid() || rv.Kind() != reflect.Map {
+		return nil
+	}
+	rt := reflect.TypeFor[T]()
+	out := make(map[string]T, rv.Len())
+	for _, key := range rv.MapKeys() {
+		out[key.String()] = rv.MapIndex(key).Convert(rt).Interface().(T)
+	}
+	return out
+}
+
+// GetStringMap returns the effective string-keyed map value for key. T is one
+// of the types in MapElement.
+func (l *Loader) GetStringMap[T MapElement](key string) map[string]T {
+	rt := reflect.TypeFor[T]()
+	if spec, ok := l.specs[key]; ok && l.fs.Changed(spec.flag) {
+		var values any
+		switch rt.Kind() {
+		case reflect.String:
+			values, _ = l.fs.GetStringToString(spec.flag)
+		case reflect.Int:
+			values, _ = l.fs.GetStringToInt(spec.flag)
+		case reflect.Int64:
+			if rt != durationType {
+				values, _ = l.fs.GetStringToInt64(spec.flag)
+			}
+		}
+		if values != nil {
+			return convertMap[T](values)
+		}
+	}
+
+	rv := reflect.ValueOf(l.v.Get(key))
+	if !rv.IsValid() || rv.Kind() != reflect.Map {
+		return nil
+	}
+
+	out := make(map[string]T, rv.Len())
+	for _, mapKey := range rv.MapKeys() {
+		var value any
+		switch rt.Kind() {
+		case reflect.String:
+			value, _ = cast.ToStringE(rv.MapIndex(mapKey).Interface())
+		case reflect.Int:
+			value, _ = cast.ToIntE(rv.MapIndex(mapKey).Interface())
+		case reflect.Int64:
+			if rt == durationType {
+				value, _ = cast.ToDurationE(rv.MapIndex(mapKey).Interface())
+			} else {
+				value, _ = cast.ToInt64E(rv.MapIndex(mapKey).Interface())
+			}
+		}
+		converted := reflect.ValueOf(value)
+		if !converted.IsValid() {
+			continue
+		}
+		out[mapKey.String()] = converted.Convert(rt).Interface().(T)
+	}
+	return out
 }
 
 // IsSet reports whether key has an effective value.

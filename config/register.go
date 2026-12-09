@@ -9,11 +9,13 @@ import (
 
 var durationType = reflect.TypeFor[time.Duration]()
 
-// Register creates flags and viper defaults for supported scalar fields and
-// string slices in target. Supported scalar kinds are string, bool, signed and
-// unsigned integers, floats, and durations. Maps and other slice types have no
-// flags, but their non-nil defaults are registered and Unmarshal reads them
-// from the environment where possible.
+// Register creates flags and viper defaults for supported scalar and
+// collection fields. Scalar kinds are string, bool, signed and unsigned
+// integers, floats, and durations. Flag slices are []string, []bool, []int,
+// []int32, []int64, []uint, []float32, []float64, and []time.Duration. Flag
+// maps are map[string]string, map[string]int, and map[string]int64. Other
+// slice and map types have no flags, but their non-nil defaults are registered
+// and Unmarshal reads them from the environment where possible.
 //
 // Flag names default to the mapstructure key with dots and underscores replaced
 // by hyphens, so server.metrics_enabled becomes --server-metrics-enabled. Use
@@ -135,34 +137,118 @@ func (l *Loader) registerField(field reflect.StructField, fv reflect.Value, key 
 
 	switch fv.Kind() {
 	case reflect.String:
-		l.String(flag, key, fv.String(), usage)
+		l.Value(flag, key, fv.String(), usage)
 	case reflect.Bool:
-		l.Bool(flag, key, fv.Bool(), usage)
+		l.Value(flag, key, fv.Bool(), usage)
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32:
-		l.Int(flag, key, int(fv.Int()), usage)
+		l.Value(flag, key, int(fv.Int()), usage)
 	case reflect.Int64:
 		if fv.Type() == durationType {
-			l.Duration(flag, key, time.Duration(fv.Int()), usage)
+			l.Value(flag, key, time.Duration(fv.Int()), usage)
 		} else {
-			l.Int64(flag, key, fv.Int(), usage)
+			l.Value(flag, key, fv.Int(), usage)
 		}
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32:
-		l.Uint(flag, key, uint(fv.Uint()), usage)
+		l.Value(flag, key, uint(fv.Uint()), usage)
 	case reflect.Uint64:
-		l.Uint64(flag, key, fv.Uint(), usage)
+		l.Value(flag, key, fv.Uint(), usage)
 	case reflect.Float32, reflect.Float64:
-		l.Float64(flag, key, fv.Float(), usage)
+		l.Value(flag, key, fv.Float(), usage)
 	case reflect.Slice:
-		if fv.Type().Elem().Kind() != reflect.String {
+		elem := fv.Type().Elem()
+		switch elem.Kind() {
+		case reflect.String:
+			values := make([]string, fv.Len())
+			for i := range values {
+				values[i] = fv.Index(i).String()
+			}
+			l.Slice(flag, key, values, usage)
+		case reflect.Bool:
+			values := make([]bool, fv.Len())
+			for i := range values {
+				values[i] = fv.Index(i).Bool()
+			}
+			l.Slice(flag, key, values, usage)
+		case reflect.Int:
+			values := make([]int, fv.Len())
+			for i := range values {
+				values[i] = int(fv.Index(i).Int())
+			}
+			l.Slice(flag, key, values, usage)
+		case reflect.Int32:
+			values := make([]int32, fv.Len())
+			for i := range values {
+				values[i] = int32(fv.Index(i).Int())
+			}
+			l.Slice(flag, key, values, usage)
+		case reflect.Int64:
+			if elem == durationType {
+				values := make([]time.Duration, fv.Len())
+				for i := range values {
+					values[i] = time.Duration(fv.Index(i).Int())
+				}
+				l.Slice(flag, key, values, usage)
+			} else {
+				values := make([]int64, fv.Len())
+				for i := range values {
+					values[i] = fv.Index(i).Int()
+				}
+				l.Slice(flag, key, values, usage)
+			}
+		case reflect.Uint:
+			values := make([]uint, fv.Len())
+			for i := range values {
+				values[i] = uint(fv.Index(i).Uint())
+			}
+			l.Slice(flag, key, values, usage)
+		case reflect.Float32:
+			values := make([]float32, fv.Len())
+			for i := range values {
+				values[i] = float32(fv.Index(i).Float())
+			}
+			l.Slice(flag, key, values, usage)
+		case reflect.Float64:
+			values := make([]float64, fv.Len())
+			for i := range values {
+				values[i] = fv.Index(i).Float()
+			}
+			l.Slice(flag, key, values, usage)
+		default:
+			l.setDefault(key, fv)
+		}
+	case reflect.Map:
+		if fv.Type().Key().Kind() != reflect.String {
 			l.setDefault(key, fv)
 			return nil
 		}
-		values := make([]string, fv.Len())
-		for i := range values {
-			values[i] = fv.Index(i).String()
+		elem := fv.Type().Elem()
+		switch elem.Kind() {
+		case reflect.String:
+			values := make(map[string]string, fv.Len())
+			for _, name := range fv.MapKeys() {
+				values[name.String()] = fv.MapIndex(name).String()
+			}
+			l.StringMap(flag, key, values, usage)
+		case reflect.Int:
+			values := make(map[string]int, fv.Len())
+			for _, name := range fv.MapKeys() {
+				values[name.String()] = int(fv.MapIndex(name).Int())
+			}
+			l.StringMap(flag, key, values, usage)
+		case reflect.Int64:
+			if elem == durationType {
+				l.setDefault(key, fv)
+				return nil
+			}
+			values := make(map[string]int64, fv.Len())
+			for _, name := range fv.MapKeys() {
+				values[name.String()] = fv.MapIndex(name).Int()
+			}
+			l.StringMap(flag, key, values, usage)
+		default:
+			l.setDefault(key, fv)
 		}
-		l.StringSlice(flag, key, values, usage)
-	case reflect.Map, reflect.Array:
+	case reflect.Array:
 		l.setDefault(key, fv)
 	}
 
