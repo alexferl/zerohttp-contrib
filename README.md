@@ -8,6 +8,21 @@ Optional adapters and extensions for [zerohttp](https://github.com/alexferl/zero
 go get github.com/alexferl/zerohttp-contrib/<category>/<name>
 ```
 
+Root modules use their directory name directly, for example
+`github.com/alexferl/zerohttp-contrib/config`.
+
+## Configuration
+
+| Module   | Description                                                                                        |
+|----------|----------------------------------------------------------------------------------------------------|
+| `config` | TOML, environment, and flag loader built on [viper](https://github.com/spf13/viper) and [pflag](https://github.com/spf13/pflag) |
+
+The `config` module packages the conventions used by the zerohttp starter and
+examples: the application name drives the environment prefix and config file
+search paths, and precedence is flags > environment > file > defaults. Flags
+can be registered explicitly or derived from a config struct with `Register`,
+and `Unmarshal` supports nested config structs with environment overrides.
+
 ## Adapters
 
 | Adapter            | Description                                                     | Example                                                |
@@ -45,6 +60,7 @@ go get github.com/alexferl/zerohttp-contrib/<category>/<name>
 
 ```
 adapters/       # Interface adapters (logging, OpenAPI, etc.)
+config/         # Configuration loading (TOML, environment, flags)
 extensions/     # Protocol extensions (HTTP/3, WebTransport, etc.)
 middleware/     # Pluggable middleware adapters
 storage/        # Storage adapters (Redis, etc.)

@@ -7,8 +7,13 @@
 // # Structure
 //
 //	adapters/       # Interface adapters (logging, OpenAPI, etc.)
+//	config/         # Configuration loading (TOML, environment, flags)
 //	extensions/     # Protocol extensions (HTTP/3, WebTransport, etc.)
 //	middleware/     # Pluggable middleware adapters
+//
+// # Configuration
+//
+//   - config - TOML, environment, and flag loader built on viper and pflag
 //
 // # Adapters
 //
@@ -36,6 +41,7 @@
 // Import only the modules you need:
 //
 //	go get github.com/alexferl/zerohttp-contrib/adapters/zerolog
+//	go get github.com/alexferl/zerohttp-contrib/config
 //	go get github.com/alexferl/zerohttp-contrib/middleware/tracer
 //
 // The modules in this repository demonstrate how to integrate specific
