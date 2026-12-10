@@ -24,6 +24,7 @@ type Client interface {
 var (
 	_ Client = (*redis.Client)(nil)
 	_ Client = (*redis.ClusterClient)(nil)
+	_ Client = redis.UniversalClient(nil)
 )
 
 // Config configures a Broadcaster.
