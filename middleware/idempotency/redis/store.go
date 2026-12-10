@@ -2,14 +2,27 @@ package idempotency
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
 
 	"github.com/alexferl/zerohttp/middleware/idempotency"
+	"github.com/alexferl/zerohttp/storage"
 	"github.com/redis/go-redis/v9"
 )
+
+// releaseLockScript deletes a lock key only when it still holds the caller's
+// token. It makes Unlock a compare-and-delete, so a lease that expired while
+// its holder was running cannot release a lock now owned by another caller.
+const releaseLockScript = `
+if redis.call("GET", KEYS[1]) == ARGV[1] then
+    return redis.call("DEL", KEYS[1])
+end
+return 0
+`
 
 // Client is the interface for Redis operations used by Store.
 // This interface allows for mocking in tests and accepts:
@@ -21,7 +34,17 @@ type Client interface {
 	Set(ctx context.Context, key string, value any, expiration time.Duration) *redis.StatusCmd
 	SetArgs(ctx context.Context, key string, value any, a redis.SetArgs) *redis.StatusCmd
 	Del(ctx context.Context, keys ...string) *redis.IntCmd
+	Eval(ctx context.Context, script string, keys []string, args ...any) *redis.Cmd
 	Close() error
+}
+
+// newLockToken returns an opaque token that identifies a lock lease.
+func newLockToken() (storage.LockToken, error) {
+	var buf [16]byte
+	if _, err := rand.Read(buf[:]); err != nil {
+		return "", fmt.Errorf("generate lock token: %w", err)
+	}
+	return storage.LockToken(hex.EncodeToString(buf[:])), nil
 }
 
 // Config configures the Store.
@@ -140,32 +163,45 @@ func (s *Store) Set(ctx context.Context, key string, record idempotency.Record, 
 	return s.client.Set(ctx, s.makeKey(key), data, ttl).Err()
 }
 
-// Lock acquires an exclusive lock for the given key using Redis SET NX (set if not exists).
-// Returns true if the lock was acquired, false if the key is already locked.
-// The lock automatically expires after the configured lockTTL to prevent deadlocks.
-func (s *Store) Lock(ctx context.Context, key string) (bool, error) {
+// Lock acquires an exclusive lease for the given key using Redis SET NX (set if
+// not exists). It stores a unique token as the lock value and returns that
+// token to the caller. The lease expires after the configured lockTTL to
+// prevent deadlocks.
+func (s *Store) Lock(ctx context.Context, key string) (storage.LockToken, bool, error) {
+	token, err := newLockToken()
+	if err != nil {
+		return "", false, err
+	}
+
 	lockKey := s.makeLockKey(key)
 	// Use SET NX to atomically set only if not exists
-	cmd := s.client.SetArgs(ctx, lockKey, "1", redis.SetArgs{
+	_, err = s.client.SetArgs(ctx, lockKey, string(token), redis.SetArgs{
 		Mode: "NX",
 		TTL:  s.lockTTL,
-	})
-	_, err := cmd.Result()
+	}).Result()
 	if errors.Is(err, redis.Nil) {
 		// Key already exists - lock not acquired
-		return false, nil
+		return "", false, nil
 	}
 	if err != nil {
-		return false, err
+		return "", false, err
 	}
-	return true, nil
+	return token, true, nil
 }
 
-// Unlock releases the lock for the given key.
-// Returns an error if the unlock operation fails.
-func (s *Store) Unlock(ctx context.Context, key string) error {
+// Unlock releases the lease for the given key only if token matches the value
+// stored by Lock. It returns storage.ErrLockNotHeld when the token is stale,
+// for example after the TTL expired and another request acquired the lock.
+func (s *Store) Unlock(ctx context.Context, key string, token storage.LockToken) error {
 	lockKey := s.makeLockKey(key)
-	return s.client.Del(ctx, lockKey).Err()
+	released, err := s.client.Eval(ctx, releaseLockScript, []string{lockKey}, string(token)).Int64()
+	if err != nil {
+		return err
+	}
+	if released == 0 {
+		return storage.ErrLockNotHeld
+	}
+	return nil
 }
 
 // Close closes the Redis connection.

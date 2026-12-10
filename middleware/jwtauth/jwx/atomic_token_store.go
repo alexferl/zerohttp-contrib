@@ -90,7 +90,7 @@ func (s *AtomicTokenStore) Consume(ctx context.Context, claims map[string]any) (
 	opCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), consumeTimeout)
 	defer cancel()
 
-	acquired, err := s.locker.Lock(opCtx, lockKey, consumeLockTTL)
+	lockToken, acquired, err := s.locker.Lock(opCtx, lockKey, consumeLockTTL)
 	if err != nil {
 		return false, fmt.Errorf("failed to lock token for consumption: %w", err)
 	}
@@ -106,7 +106,7 @@ func (s *AtomicTokenStore) Consume(ctx context.Context, claims map[string]any) (
 		}
 		unlockCtx, unlockCancel := context.WithTimeout(context.WithoutCancel(ctx), consumeUnlockTimeout)
 		defer unlockCancel()
-		_ = s.locker.Unlock(unlockCtx, lockKey)
+		_ = s.locker.Unlock(unlockCtx, lockKey, lockToken)
 	}()
 
 	if sid != "" {

@@ -43,10 +43,13 @@ app.Use(zidempotency.New(zidempotency.Config{
 | `KeyPrefix` | empty | Prefix for records and locks. |
 | `LockTTL` | `30s` | TTL for in-flight request locks. |
 
-The store implements both `idempotency.Store` and `zerohttp/storage.Locker`, so
-concurrent requests with the same idempotency key wait for the in-flight
-request instead of processing twice. See the core idempotency page for key
-requirements, TTLs, and response handling.
+The store implements `idempotency.Store`, including its lease-based `Lock` and
+`Unlock` methods, so concurrent requests with the same idempotency key wait for
+the in-flight request instead of processing twice. Locks store a random token
+and release with a Lua compare-and-delete: a caller whose lease expired cannot
+release a lock that another request has since acquired, and receives
+`storage.ErrLockNotHeld`. See the core idempotency page for key requirements,
+TTLs, and response handling.
 
 ## Reference
 
