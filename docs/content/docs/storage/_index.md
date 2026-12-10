@@ -11,5 +11,5 @@ coordination. Each backend is a separate module under `storage/<backend>`.
   {{< card link="redis" title="Redis" icon="server" >}}
 {{< /cards >}}
 
-The older `storage` module remains available with its `NewRedisStorage` API for
+The older `storage` module is deprecated and forwards to this module for
 compatibility.
