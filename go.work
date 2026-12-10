@@ -32,9 +32,11 @@ use (
 	./middleware/idempotency
 	./middleware/idempotency/redis
 	./middleware/jwtauth
+	./middleware/jwtauth/jwx
 	./middleware/ratelimit
 	./middleware/ratelimit/redis
 	./middleware/tracer
+	./middleware/tracer/otel
 	./storage
 	./storage/redis
 )

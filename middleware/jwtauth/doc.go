@@ -82,3 +82,7 @@
 // This package uses lestrrat-go/jwx for JWT processing.
 // See https://github.com/lestrrat-go/jwx for more information.
 package jwtauth
+
+// TODO(v2): remove the duplicated jwx implementation in this module. The
+// canonical implementation lives in middleware/jwtauth/jwx; this module will
+// forward to it in a v1 compatibility release and can be dropped in v2.
