@@ -66,4 +66,4 @@ tokenStore := jwtauth.NewAtomicTokenStore(jwtauth.Config{
 
 - [API reference](https://pkg.go.dev/github.com/alexferl/zerohttp-contrib/storage/redis)
 - [zerohttp storage interface](https://alexferl.github.io/zerohttp/docs/packages/storage/)
-- [JWT auth module]({{< ref "/docs/middleware/jwtauth" >}})
+- [JWT auth module]({{< ref "/docs/middleware/jwtauth/jwx" >}})

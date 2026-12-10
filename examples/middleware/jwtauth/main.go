@@ -8,7 +8,7 @@ import (
 	"time"
 
 	zh "github.com/alexferl/zerohttp"
-	"github.com/alexferl/zerohttp-contrib/middleware/jwtauth"
+	jwxjwtauth "github.com/alexferl/zerohttp-contrib/middleware/jwtauth/jwx"
 	redisstorage "github.com/alexferl/zerohttp-contrib/storage/redis"
 	zjwtauth "github.com/alexferl/zerohttp/middleware/jwtauth"
 	"github.com/lestrrat-go/jwx/v3/jwa"
@@ -52,12 +52,12 @@ func main() {
 		KeyPrefix: "myapp:",
 	})
 
-	cfg := jwtauth.Config{
+	cfg := jwxjwtauth.Config{
 		KeySet:    keySet,
 		Algorithm: jwa.HS256(),
 		Storage:   redisStorage,
 	}
-	tokenStore := jwtauth.NewAtomicTokenStore(cfg)
+	tokenStore := jwxjwtauth.NewAtomicTokenStore(cfg)
 
 	jwtCfg := zjwtauth.Config{
 		Store:           tokenStore,

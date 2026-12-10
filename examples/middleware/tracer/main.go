@@ -6,7 +6,7 @@ import (
 	"net/http"
 
 	zh "github.com/alexferl/zerohttp"
-	"github.com/alexferl/zerohttp-contrib/middleware/tracer"
+	oteltracer "github.com/alexferl/zerohttp-contrib/middleware/tracer/otel"
 	ztracer "github.com/alexferl/zerohttp/middleware/tracer"
 )
 
@@ -14,7 +14,7 @@ func main() {
 	ctx := context.Background()
 
 	// Setup tracer with default OTLP HTTP exporter
-	tracerImpl, shutdown, err := tracer.NewHTTPDefault(ctx, "zerohttp-example", "localhost:4318", true)
+	tracerImpl, shutdown, err := oteltracer.NewHTTPDefault(ctx, "zerohttp-example", "localhost:4318", true)
 	if err != nil {
 		log.Fatalf("Failed to create tracer: %v", err)
 	}

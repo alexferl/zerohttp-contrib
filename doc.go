@@ -33,9 +33,9 @@
 //   - middleware/compress/brotli - Brotli provider
 //   - middleware/compress/zstd - Zstd provider
 //   - middleware/idempotency/redis - Redis store for idempotency
-//   - middleware/jwtauth - JWT support via lestrrat-go/jwx
+//   - middleware/jwtauth/jwx - JWT support via lestrrat-go/jwx
 //   - middleware/ratelimit/redis - Redis store for distributed rate limiting
-//   - middleware/tracer - OpenTelemetry tracer adapter
+//   - middleware/tracer/otel - OpenTelemetry tracer adapter
 //
 // # Storage
 //
