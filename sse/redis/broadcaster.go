@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -260,7 +261,9 @@ func (b *Broadcaster) Close() error {
 		b.mu.Unlock()
 
 		if pubsub != nil {
-			err = pubsub.Close()
+			if closeErr := pubsub.Close(); !errors.Is(closeErr, redis.ErrClosed) {
+				err = closeErr
+			}
 		}
 		<-b.done
 	})
