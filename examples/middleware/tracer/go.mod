@@ -4,7 +4,7 @@ go 1.27.0
 
 require (
 	github.com/alexferl/zerohttp v1.7.0
-	github.com/alexferl/zerohttp-contrib/middleware/tracer v1.0.1
+	github.com/alexferl/zerohttp-contrib/middleware/tracer/otel v0.1.0
 )
 
 require (
@@ -33,4 +33,4 @@ require (
 	google.golang.org/protobuf v1.36.12 // indirect
 )
 
-replace github.com/alexferl/zerohttp-contrib/middleware/tracer => ../../../middleware/tracer
+replace github.com/alexferl/zerohttp-contrib/middleware/tracer/otel => ../../../middleware/tracer/otel

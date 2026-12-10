@@ -4,7 +4,7 @@ go 1.27.0
 
 require (
 	github.com/alexferl/zerohttp v1.7.0
-	github.com/alexferl/zerohttp-contrib/middleware/cache v1.0.1
+	github.com/alexferl/zerohttp-contrib/middleware/cache/redis v0.1.0
 	github.com/redis/go-redis/v9 v9.24.1
 )
 
@@ -14,4 +14,4 @@ require (
 	golang.org/x/sys v0.50.0 // indirect
 )
 
-replace github.com/alexferl/zerohttp-contrib/middleware/cache => ../../../middleware/cache
+replace github.com/alexferl/zerohttp-contrib/middleware/cache/redis => ../../../middleware/cache/redis

@@ -7,6 +7,7 @@ use (
 	./config
 	./examples/adapters/huma
 	./examples/adapters/zerolog
+	./examples/config
 	./examples/extensions/autocert
 	./examples/extensions/http3
 	./examples/extensions/http3_autocert
@@ -24,12 +25,20 @@ use (
 	./extensions/websocket
 	./extensions/webtransport
 	./middleware/cache
+	./middleware/cache/redis
 	./middleware/compress
+	./middleware/compress/brotli
+	./middleware/compress/zstd
 	./middleware/idempotency
+	./middleware/idempotency/redis
 	./middleware/jwtauth
+	./middleware/jwtauth/jwx
 	./middleware/ratelimit
+	./middleware/ratelimit/redis
 	./middleware/tracer
+	./middleware/tracer/otel
 	./storage
+	./storage/redis
 )
 
 replace github.com/alexferl/zerohttp => ../zerohttp

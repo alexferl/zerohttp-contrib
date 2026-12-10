@@ -1,0 +1,8 @@
+// Package jwtauth provides a lestrrat-go/jwx implementation of the zerohttp
+// JWT middleware's Store, including validation, signing, and revocation.
+// Import it as jwxjwtauth to distinguish it from the core jwtauth package.
+//
+// Configuration and token store behavior are the same as the previous
+// middleware/jwtauth module; the storage backend is any storage.Storage
+// implementation. Use storage/redis for production revocation and locking.
+package jwtauth

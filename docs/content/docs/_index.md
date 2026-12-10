@@ -3,9 +3,10 @@ title: Documentation
 next: config
 ---
 
-zerohttp-contrib collects optional integrations that do not belong in the
-zerohttp core. Each directory is an independent Go module, so an application
-only imports the pieces it uses.
+zerohttp-contrib collects optional integrations built on top of zerohttp.
+Each directory is an independent Go module, so an application only imports the
+pieces it uses. Backend modules live under the interface they implement, for
+example `middleware/cache/redis` or `storage/redis`.
 
 ## Start here
 
@@ -24,15 +25,16 @@ Root modules use their directory name directly:
 
 ```shell
 go get github.com/alexferl/zerohttp-contrib/config
-go get github.com/alexferl/zerohttp-contrib/storage
+go get github.com/alexferl/zerohttp-contrib/storage/redis
 ```
 
-Adapters, extensions, and middleware modules live under their category:
+Adapters, extensions, and middleware backends live under their category, with
+backend modules nested under the interface they implement:
 
 ```shell
 go get github.com/alexferl/zerohttp-contrib/adapters/huma
 go get github.com/alexferl/zerohttp-contrib/extensions/http3
-go get github.com/alexferl/zerohttp-contrib/middleware/cache
+go get github.com/alexferl/zerohttp-contrib/middleware/cache/redis
 ```
 
 API reference for every module is on

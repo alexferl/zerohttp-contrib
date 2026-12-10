@@ -5,7 +5,7 @@ import (
 	"net/http"
 
 	zh "github.com/alexferl/zerohttp"
-	"github.com/alexferl/zerohttp-contrib/middleware/idempotency"
+	redisidempotency "github.com/alexferl/zerohttp-contrib/middleware/idempotency/redis"
 	zidempotency "github.com/alexferl/zerohttp/middleware/idempotency"
 	"github.com/redis/go-redis/v9"
 )
@@ -17,7 +17,7 @@ func main() {
 	})
 
 	// Create Redis-backed idempotency store
-	store := idempotency.NewRedisStore(client, idempotency.RedisStoreConfig{
+	store := redisidempotency.New(client, redisidempotency.Config{
 		KeyPrefix: "idempotency",
 	})
 

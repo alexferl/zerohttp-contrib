@@ -21,3 +21,7 @@
 // rather than being used directly. See cache, idempotency, ratelimit,
 // and jwtauth packages for usage examples.
 package storage
+
+// TODO(v2): remove the duplicated Redis implementation in this module. The
+// canonical implementation lives in storage/redis; this module will forward to
+// it in a v1 compatibility release and can be dropped in v2.

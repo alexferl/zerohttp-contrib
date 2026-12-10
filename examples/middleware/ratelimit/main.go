@@ -7,7 +7,7 @@ import (
 	"time"
 
 	zh "github.com/alexferl/zerohttp"
-	contribRatelimit "github.com/alexferl/zerohttp-contrib/middleware/ratelimit"
+	redisratelimit "github.com/alexferl/zerohttp-contrib/middleware/ratelimit/redis"
 	zratelimit "github.com/alexferl/zerohttp/middleware/ratelimit"
 	"github.com/redis/go-redis/v9"
 )
@@ -28,7 +28,7 @@ func main() {
 	// Create Redis-backed rate limit store using the contrib package
 	rate := 10
 	window := time.Minute
-	store := contribRatelimit.NewRedisStore(client, contribRatelimit.RedisStoreConfig{
+	store := redisratelimit.New(client, redisratelimit.Config{
 		Algorithm: zratelimit.SlidingWindow,
 		Window:    window,
 		Rate:      rate,

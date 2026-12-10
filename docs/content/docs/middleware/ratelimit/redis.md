@@ -1,28 +1,32 @@
 ---
-title: Rate limiting
-weight: 5
+title: Redis
+weight: 1
 ---
 
-The ratelimit module provides a Redis implementation of the zerohttp rate-limit
-middleware's `Store`. Limits are shared across server instances.
+The Redis module under `middleware/ratelimit/redis` provides an implementation
+of the zerohttp rate-limit middleware's `Store`. Limits are shared across
+server instances.
 
 ```shell
-go get github.com/alexferl/zerohttp-contrib/middleware/ratelimit
+go get github.com/alexferl/zerohttp-contrib/middleware/ratelimit/redis
 go get github.com/redis/go-redis/v9
 ```
 
 ## Usage
 
+The package is named `ratelimit`, so alias the import to distinguish it from
+the core middleware package.
+
 ```go
 import (
-    contribRatelimit "github.com/alexferl/zerohttp-contrib/middleware/ratelimit"
+    redisratelimit "github.com/alexferl/zerohttp-contrib/middleware/ratelimit/redis"
     zratelimit "github.com/alexferl/zerohttp/middleware/ratelimit"
     "github.com/redis/go-redis/v9"
 )
 
 client := redis.NewClient(&redis.Options{Addr: "localhost:6379"})
 
-store := contribRatelimit.NewRedisStore(client, contribRatelimit.RedisStoreConfig{
+store := redisratelimit.New(client, redisratelimit.Config{
     Algorithm: zratelimit.SlidingWindow,
     Window:    time.Minute,
     Rate:      100,
@@ -37,7 +41,7 @@ app.Use(zratelimit.New(zratelimit.Config{
 }))
 ```
 
-`RedisStoreConfig` fields:
+`redis.Config` fields:
 
 | Field | Default | Description |
 |---|---|---|
@@ -55,6 +59,5 @@ automatically after their window elapses.
 
 ## Reference
 
-- [Example](https://github.com/alexferl/zerohttp-contrib/tree/master/examples/middleware/ratelimit)
-- [API reference](https://pkg.go.dev/github.com/alexferl/zerohttp-contrib/middleware/ratelimit)
+- [API reference](https://pkg.go.dev/github.com/alexferl/zerohttp-contrib/middleware/ratelimit/redis)
 - [zerohttp rate limiting middleware](https://alexferl.github.io/zerohttp/docs/middleware/ratelimit/)

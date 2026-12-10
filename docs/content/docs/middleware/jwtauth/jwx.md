@@ -1,26 +1,30 @@
 ---
-title: JWT Auth
-weight: 4
+title: JWX
+weight: 1
 ---
 
-The jwtauth module implements the zerohttp JWT middleware's `Store` with
+The jwx module under `middleware/jwtauth/jwx` implements the zerohttp JWT
+middleware's `Store` with
 [lestrrat-go/jwx](https://github.com/lestrrat-go/jwx), including validation,
 signing, and revocation. Use it with a `storage.Storage` backend for
 revocation; the Redis storage module implements the required locking.
 
 ```shell
-go get github.com/alexferl/zerohttp-contrib/middleware/jwtauth
-go get github.com/alexferl/zerohttp-contrib/storage
+go get github.com/alexferl/zerohttp-contrib/middleware/jwtauth/jwx
+go get github.com/alexferl/zerohttp-contrib/storage/redis
 go get github.com/lestrrat-go/jwx/v3
 go get github.com/redis/go-redis/v9
 ```
 
 ## Usage
 
+The package is named `jwtauth`, so alias the import to distinguish it from the
+core middleware package.
+
 ```go
 import (
-    "github.com/alexferl/zerohttp-contrib/middleware/jwtauth"
-    zstorage "github.com/alexferl/zerohttp-contrib/storage"
+    jwxjwtauth "github.com/alexferl/zerohttp-contrib/middleware/jwtauth/jwx"
+    redisstorage "github.com/alexferl/zerohttp-contrib/storage/redis"
     zjwtauth "github.com/alexferl/zerohttp/middleware/jwtauth"
     "github.com/lestrrat-go/jwx/v3/jwa"
     "github.com/lestrrat-go/jwx/v3/jwk"
@@ -32,11 +36,11 @@ keySet := jwk.NewSet()
 keySet.AddKey(key)
 
 client := redis.NewClient(&redis.Options{Addr: "localhost:6379"})
-storage := zstorage.NewRedisStorage(client, zstorage.RedisStorageConfig{
+storage := redisstorage.New(client, redisstorage.Config{
     KeyPrefix: "myapp:",
 })
 
-tokenStore := jwtauth.NewAtomicTokenStore(jwtauth.Config{
+tokenStore := jwxjwtauth.NewAtomicTokenStore(jwxjwtauth.Config{
     KeySet:    keySet,
     Algorithm: jwa.HS256(),
     Storage:   storage,
@@ -48,7 +52,7 @@ app.Use(zjwtauth.New(zjwtauth.Config{
 }))
 ```
 
-`jwtauth.Config` fields:
+`jwxjwtauth.Config` fields:
 
 | Field | Description |
 |---|---|
@@ -72,6 +76,6 @@ those options.
 ## Reference
 
 - [Example](https://github.com/alexferl/zerohttp-contrib/tree/master/examples/middleware/jwtauth)
-- [API reference](https://pkg.go.dev/github.com/alexferl/zerohttp-contrib/middleware/jwtauth)
+- [API reference](https://pkg.go.dev/github.com/alexferl/zerohttp-contrib/middleware/jwtauth/jwx)
 - [zerohttp JWT middleware](https://alexferl.github.io/zerohttp/docs/middleware/jwtauth/)
-- [Storage adapter](https://pkg.go.dev/github.com/alexferl/zerohttp-contrib/storage)
+- [Redis storage adapter](https://pkg.go.dev/github.com/alexferl/zerohttp-contrib/storage/redis)

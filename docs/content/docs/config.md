@@ -144,6 +144,7 @@ release, together with a rename of the raw `Get` method to `Raw`.
 
 ## Reference
 
+- [Example](https://github.com/alexferl/zerohttp-contrib/tree/master/examples/config)
 - [API reference](https://pkg.go.dev/github.com/alexferl/zerohttp-contrib/config)
 - [zerohttp-starter](https://github.com/alexferl/zerohttp-starter): a complete
   application using this loader.

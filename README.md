@@ -15,9 +15,9 @@ Root modules use their directory name directly, for example
 
 ## Configuration
 
-| Module   | Description                                                                                        |
-|----------|----------------------------------------------------------------------------------------------------|
-| `config` | TOML, environment, and flag loader built on [viper](https://github.com/spf13/viper) and [pflag](https://github.com/spf13/pflag) |
+| Module   | Description                                                                                        | Example |
+|----------|----------------------------------------------------------------------------------------------------|---------|
+| `config` | TOML, environment, and flag loader built on [viper](https://github.com/spf13/viper) and [pflag](https://github.com/spf13/pflag) | [examples/config](examples/config) |
 
 The `config` module packages the conventions used by the zerohttp starter and
 examples: the application name drives the environment prefix and config file
@@ -62,18 +62,27 @@ Use JSON arrays and objects when an environment value contains commas.
 
 | Middleware               | Description                                                           | Example                                                            |
 |--------------------------|-----------------------------------------------------------------------|--------------------------------------------------------------------|
-| `middleware/cache`       | Redis store for response caching                                      | [examples/middleware/cache](examples/middleware/cache)             |
-| `middleware/compress`    | Brotli/Zstd compression                                               | [examples/middleware/compress](examples/middleware/compress)       |
-| `middleware/idempotency` | Redis store for idempotency                                           | [examples/middleware/idempotency](examples/middleware/idempotency) |
-| `middleware/jwtauth`     | JWT support via [lestrrat-go/jwx](https://github.com/lestrrat-go/jwx) | [examples/middleware/jwtauth](examples/middleware/jwtauth)         |
-| `middleware/ratelimit`   | Redis store for distributed limits                                    | [examples/middleware/ratelimit](examples/middleware/ratelimit)     |
-| `middleware/tracer`      | OpenTelemetry tracer adapter                                          | [examples/middleware/tracer](examples/middleware/tracer)           |
+| `middleware/cache/redis` | Redis store for response caching                                      | [examples/middleware/cache](examples/middleware/cache)             |
+| `middleware/compress/brotli` | Brotli codec                                                      | [examples/middleware/compress](examples/middleware/compress)       |
+| `middleware/compress/zstd`   | Zstd codec                                                        | [examples/middleware/compress](examples/middleware/compress)       |
+| `middleware/idempotency/redis` | Redis store for idempotency                                     | [examples/middleware/idempotency](examples/middleware/idempotency) |
+| `middleware/jwtauth/jwx` | JWT support via [lestrrat-go/jwx](https://github.com/lestrrat-go/jwx) | [examples/middleware/jwtauth](examples/middleware/jwtauth)         |
+| `middleware/ratelimit/redis`   | Redis store for distributed limits                              | [examples/middleware/ratelimit](examples/middleware/ratelimit)     |
+| `middleware/tracer/otel` | OpenTelemetry tracer adapter                                          | [examples/middleware/tracer](examples/middleware/tracer)           |
+
+Backend modules live under the interface they implement, so additional
+backends can share the same parent path. The older `middleware/cache`,
+`middleware/compress`, `middleware/idempotency`, `middleware/jwtauth`,
+`middleware/ratelimit`, and `middleware/tracer` modules remain available for
+compatibility.
 
 ## Storage
 
 | Storage        | Description                                           |
 |----------------|-------------------------------------------------------|
-| `storage`      | Redis adapter implementing `zerohttp/storage.Storage` |
+| `storage/redis` | Redis adapter implementing `zerohttp/storage.Storage` |
+
+The older `storage` module remains available for compatibility.
 
 ## Structure
 

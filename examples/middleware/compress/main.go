@@ -5,7 +5,8 @@ import (
 	"net/http"
 
 	"github.com/alexferl/zerohttp"
-	"github.com/alexferl/zerohttp-contrib/middleware/compress"
+	brotlicompress "github.com/alexferl/zerohttp-contrib/middleware/compress/brotli"
+	zstdcompress "github.com/alexferl/zerohttp-contrib/middleware/compress/zstd"
 	"github.com/alexferl/zerohttp/httpx"
 	zcompress "github.com/alexferl/zerohttp/middleware/compress"
 )
@@ -25,8 +26,8 @@ func main() {
 			zcompress.Deflate,
 		},
 		Providers: []zcompress.Provider{
-			compress.BrotliProvider{},
-			compress.ZstdProvider{},
+			brotlicompress.Provider{},
+			zstdcompress.Provider{},
 		},
 	}))
 
