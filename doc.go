@@ -10,6 +10,8 @@
 //	config/         # Configuration loading (TOML, environment, flags)
 //	extensions/     # Protocol extensions (HTTP/3, WebTransport, etc.)
 //	middleware/     # Pluggable middleware adapters
+//	sse/            # SSE broadcast backends
+//	storage/        # Storage adapters (Redis, etc.)
 //
 // # Configuration
 //
@@ -37,6 +39,10 @@
 //   - middleware/ratelimit/redis - Redis store for distributed rate limiting
 //   - middleware/tracer/otel - OpenTelemetry tracer adapter
 //
+// # SSE
+//
+//   - sse/redis - Redis Pub/Sub broadcaster for cross-instance SSE
+//
 // # Storage
 //
 //   - storage/redis - Redis adapter implementing storage.Storage
@@ -47,7 +53,7 @@
 //
 //	go get github.com/alexferl/zerohttp-contrib/adapters/zerolog
 //	go get github.com/alexferl/zerohttp-contrib/config
-//	go get github.com/alexferl/zerohttp-contrib/middleware/tracer
+//	go get github.com/alexferl/zerohttp-contrib/sse/redis
 //
 // The modules in this repository demonstrate how to integrate specific
 // third-party libraries with zerohttp. You are encouraged to use these as
