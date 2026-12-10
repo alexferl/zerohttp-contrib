@@ -192,5 +192,6 @@ broadcaster and replayer never inspect, log, or store credentials.
 ## Reference
 
 - [Example](https://github.com/alexferl/zerohttp-contrib/tree/master/examples/sse/redis)
+- [Full example application](https://github.com/alexferl/zerohttp-example-jobs): live job logs, replay, and cross-replica fan-out
 - [API reference](https://pkg.go.dev/github.com/alexferl/zerohttp-contrib/sse/redis)
 - [zerohttp SSE package](https://alexferl.github.io/zerohttp/docs/packages/sse/)
