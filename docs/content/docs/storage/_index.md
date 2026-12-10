@@ -1,6 +1,6 @@
 ---
 title: Storage
-weight: 5
+weight: 6
 ---
 
 The storage backends implement zerohttp's `storage.Storage` interface, plus the

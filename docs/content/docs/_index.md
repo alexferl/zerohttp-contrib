@@ -15,6 +15,7 @@ example `middleware/cache/redis` or `storage/redis`.
   {{< card link="adapters" title="Adapters" icon="cube" >}}
   {{< card link="extensions" title="Extensions" icon="server" >}}
   {{< card link="middleware" title="Middleware backends" icon="lightning-bolt" >}}
+  {{< card link="sse" title="SSE" icon="rss" >}}
   {{< card link="storage" title="Storage" icon="shield-check" >}}
   {{< card link="examples" title="Examples" icon="terminal" >}}
 {{< /cards >}}
@@ -35,6 +36,7 @@ backend modules nested under the interface they implement:
 go get github.com/alexferl/zerohttp-contrib/adapters/huma
 go get github.com/alexferl/zerohttp-contrib/extensions/http3
 go get github.com/alexferl/zerohttp-contrib/middleware/cache/redis
+go get github.com/alexferl/zerohttp-contrib/sse/redis
 ```
 
 API reference for every module is on

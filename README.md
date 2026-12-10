@@ -77,6 +77,12 @@ backends can share the same parent path. The older `middleware/cache`,
 compatibility shims that forward to the leaves. The older `storage` module is
 also a deprecated compatibility shim.
 
+## SSE
+
+| Module | Description | Example |
+|---|---|---|
+| `sse/redis` | Redis Pub/Sub broadcaster and Streams replayer for SSE | [examples/sse/redis](examples/sse/redis) |
+
 ## Storage
 
 | Storage        | Description                                           |
@@ -92,6 +98,7 @@ adapters/       # Interface adapters (logging, OpenAPI, etc.)
 config/         # Configuration loading (TOML, environment, flags)
 extensions/     # Protocol extensions (HTTP/3, WebTransport, etc.)
 middleware/     # Pluggable middleware adapters
+sse/            # SSE broadcast backends
 storage/        # Storage adapters (Redis, etc.)
 ```
 

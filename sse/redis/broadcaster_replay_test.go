@@ -1,0 +1,451 @@
+package sse
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/alexferl/zerohttp/httpx"
+	zsse "github.com/alexferl/zerohttp/sse"
+
+	"github.com/alicebob/miniredis/v2"
+)
+
+type replayHook struct {
+	inner  zsse.Replayer
+	during func()
+}
+
+func (r replayHook) Store(event zsse.Event) zsse.Event {
+	return r.inner.Store(event)
+}
+
+func (r replayHook) Replay(afterID string, send func(zsse.Event) error) (int, error) {
+	if r.during != nil {
+		r.during()
+	}
+	return r.inner.Replay(afterID, send)
+}
+
+type failingReplayer struct {
+	err error
+}
+
+func (f failingReplayer) Store(event zsse.Event) zsse.Event {
+	return event
+}
+
+func (f failingReplayer) Replay(string, func(zsse.Event) error) (int, error) {
+	return 0, f.err
+}
+
+type noReplay struct{}
+
+func (noReplay) Store(event zsse.Event) zsse.Event {
+	return event
+}
+
+func (noReplay) Replay(string, func(zsse.Event) error) (int, error) {
+	return 0, nil
+}
+
+func TestWithReplay_BuffersLiveEventsDuringReplay(t *testing.T) {
+	mr := miniredis.RunT(t)
+	replayer := NewReplayer(newTestRedisClient(t, mr.Addr()), ReplayerConfig{
+		StreamKey: "replay-gap",
+		Topic:     "news",
+	})
+
+	alreadySeen := replayer.Store(zsse.Event{Data: []byte("seen")})
+	history := replayer.Store(zsse.Event{Data: []byte("history")})
+
+	sub := newTestBroadcaster(t, newTestRedisClient(t, mr.Addr()), Config{InstanceID: "sub"})
+	pub := newTestBroadcaster(t, newTestRedisClient(t, mr.Addr()), Config{InstanceID: "pub"})
+
+	req := httptest.NewRequest(http.MethodGet, "/events", nil)
+	req.Header.Set(httpx.HeaderLastEventId, alreadySeen.ID)
+	rec := newSyncRecorder()
+
+	hook := replayHook{inner: replayer, during: func() {
+		// A delayed rebroadcast of an event that replay is about to send.
+		pub.BroadcastTo(context.Background(), "news", history)
+		// A new live event published while replay is running.
+		pub.BroadcastTo(context.Background(), "news", zsse.Event{Data: []byte("live")})
+
+		waitFor(t, 2*time.Second, func() bool {
+			sub.mu.Lock()
+			defer sub.mu.Unlock()
+			var buffered int
+			for _, buf := range sub.held {
+				buffered += len(buf.events)
+			}
+			return buffered >= 2
+		}, "live events buffered during replay")
+	}}
+
+	stream, err := sub.WithReplay(rec, req, hook, "news")
+	if err != nil {
+		t.Fatalf("WithReplay: %v", err)
+	}
+	defer func() {
+		sub.Unregister(context.Background(), stream)
+		_ = stream.Close()
+	}()
+
+	body := rec.BodyString()
+	if got := strings.Count(body, "data: history"); got != 1 {
+		t.Fatalf("history delivered %d times, want 1\n%s", got, body)
+	}
+	if got := strings.Count(body, "data: live"); got != 1 {
+		t.Fatalf("live event delivered %d times, want 1\n%s", got, body)
+	}
+	if strings.Index(body, "data: history") > strings.Index(body, "data: live") {
+		t.Fatalf("live event arrived before replayed history\n%s", body)
+	}
+	if got := sub.TopicCount("news"); got != 1 {
+		t.Fatalf("local topic count = %d, want 1 after resume", got)
+	}
+	if got := sub.ConnectionCount(); got != 1 {
+		t.Fatalf("connection count = %d, want 1 after resume", got)
+	}
+	if got := sub.replayBufferBytes; got != 0 {
+		t.Fatalf("replay buffer accounting = %d, want 0", got)
+	}
+}
+
+func TestWithReplay_CountsIncludeHeldConnection(t *testing.T) {
+	mr := miniredis.RunT(t)
+	sub := newTestBroadcaster(t, newTestRedisClient(t, mr.Addr()), Config{InstanceID: "sub"})
+
+	req := httptest.NewRequest(http.MethodGet, "/events", nil)
+	req.Header.Set(httpx.HeaderLastEventId, "1-0")
+	rec := newSyncRecorder()
+
+	checked := false
+	hook := replayHook{inner: noReplay{}, during: func() {
+		checked = true
+		if got := sub.ConnectionCount(); got != 1 {
+			t.Fatalf("ConnectionCount during replay = %d, want 1", got)
+		}
+		if got := sub.TopicCount("news"); got != 1 {
+			t.Fatalf("TopicCount during replay = %d, want 1", got)
+		}
+	}}
+
+	stream, err := sub.WithReplay(rec, req, hook, "news")
+	if err != nil {
+		t.Fatalf("WithReplay: %v", err)
+	}
+	defer func() {
+		sub.Unregister(context.Background(), stream)
+		_ = stream.Close()
+	}()
+	if !checked {
+		t.Fatal("replay hook did not run")
+	}
+	if got := sub.ConnectionCount(); got != 1 {
+		t.Fatalf("ConnectionCount after resume = %d, want 1", got)
+	}
+}
+
+func TestWithReplay_NoLastEventIDRegistersAndSubscribes(t *testing.T) {
+	mr := miniredis.RunT(t)
+	sub := newTestBroadcaster(t, newTestRedisClient(t, mr.Addr()), Config{InstanceID: "sub"})
+	pub := newTestBroadcaster(t, newTestRedisClient(t, mr.Addr()), Config{InstanceID: "pub"})
+
+	req := httptest.NewRequest(http.MethodGet, "/events", nil)
+	rec := newSyncRecorder()
+	stream, err := sub.WithReplay(rec, req, NewReplayer(newTestRedisClient(t, mr.Addr())), "news", "sports")
+	if err != nil {
+		t.Fatalf("WithReplay: %v", err)
+	}
+	defer func() {
+		sub.Unregister(context.Background(), stream)
+		_ = stream.Close()
+	}()
+
+	if got := sub.ConnectionCount(); got != 1 {
+		t.Fatalf("connection count = %d, want 1", got)
+	}
+	for _, topic := range []string{"news", "sports"} {
+		if got := sub.TopicCount(topic); got != 1 {
+			t.Fatalf("topic count %q = %d, want 1", topic, got)
+		}
+	}
+
+	pub.BroadcastTo(context.Background(), "news", zsse.Event{Data: []byte("news-live")})
+	pub.BroadcastTo(context.Background(), "sports", zsse.Event{Data: []byte("sports-live")})
+	waitFor(t, 2*time.Second, func() bool {
+		body := rec.BodyString()
+		return strings.Contains(body, "data: news-live") && strings.Contains(body, "data: sports-live")
+	}, "live delivery to both topics")
+}
+
+func TestWithReplay_BufferOverflowClosesConnection(t *testing.T) {
+	mr := miniredis.RunT(t)
+	sub := newTestBroadcaster(t, newTestRedisClient(t, mr.Addr()), Config{
+		InstanceID:           "sub",
+		MaxReplayBufferBytes: 256,
+	})
+	pub := newTestBroadcaster(t, newTestRedisClient(t, mr.Addr()), Config{InstanceID: "pub"})
+
+	req := httptest.NewRequest(http.MethodGet, "/events", nil)
+	req.Header.Set(httpx.HeaderLastEventId, "1-0")
+	rec := newSyncRecorder()
+
+	hook := replayHook{inner: noReplay{}, during: func() {
+		pub.BroadcastTo(context.Background(), "news", zsse.Event{
+			Data: bytes.Repeat([]byte("x"), 1024),
+		})
+		waitFor(t, 2*time.Second, func() bool {
+			sub.mu.Lock()
+			defer sub.mu.Unlock()
+			for _, buf := range sub.held {
+				if buf.overflow {
+					return true
+				}
+			}
+			return false
+		}, "replay buffer overflow")
+	}}
+
+	_, err := sub.WithReplay(rec, req, hook, "news")
+	if err == nil || !strings.Contains(err.Error(), "replay buffer") {
+		t.Fatalf("WithReplay error = %v, want replay buffer limit", err)
+	}
+	if len(sub.conns) != 0 {
+		t.Fatalf("connections = %v, want empty", sub.conns)
+	}
+	if len(sub.held) != 0 {
+		t.Fatalf("held connections = %v, want empty", sub.held)
+	}
+	if len(sub.connTopics) != 0 || len(sub.topicSubs) != 0 {
+		t.Fatalf("subscriptions = %v/%v, want empty", sub.connTopics, sub.topicSubs)
+	}
+	if got := sub.replayBufferBytes; got != 0 {
+		t.Fatalf("replay buffer accounting = %d, want 0", got)
+	}
+	waitForSubscribers(t, mr, sub.channel("news"), 0)
+}
+
+func TestWithReplay_PerConnectionBufferOverflow(t *testing.T) {
+	mr := miniredis.RunT(t)
+	sub := newTestBroadcaster(t, newTestRedisClient(t, mr.Addr()), Config{
+		InstanceID:                        "sub",
+		MaxReplayBufferBytes:              -1,
+		MaxReplayBufferBytesPerConnection: 256,
+	})
+	pub := newTestBroadcaster(t, newTestRedisClient(t, mr.Addr()), Config{InstanceID: "pub"})
+
+	req := httptest.NewRequest(http.MethodGet, "/events", nil)
+	req.Header.Set(httpx.HeaderLastEventId, "1-0")
+	rec := newSyncRecorder()
+
+	hook := replayHook{inner: noReplay{}, during: func() {
+		pub.BroadcastTo(context.Background(), "news", zsse.Event{
+			Data: bytes.Repeat([]byte("x"), 1024),
+		})
+		waitFor(t, 2*time.Second, func() bool {
+			sub.mu.Lock()
+			defer sub.mu.Unlock()
+			for _, buf := range sub.held {
+				if buf.overflow {
+					return true
+				}
+			}
+			return false
+		}, "per-connection replay buffer overflow")
+	}}
+
+	_, err := sub.WithReplay(rec, req, hook, "news")
+	if err == nil || !strings.Contains(err.Error(), "replay buffer") {
+		t.Fatalf("WithReplay error = %v, want replay buffer limit", err)
+	}
+	if len(sub.conns) != 0 || len(sub.held) != 0 || sub.replayBufferBytes != 0 {
+		t.Fatalf("replay state was not cleaned up: conns=%v held=%v bytes=%d",
+			sub.conns, sub.held, sub.replayBufferBytes)
+	}
+}
+
+func TestReplayTracker_Bounded(t *testing.T) {
+	tracker := newReplayTracker("100-0", defaultReplayDedupIDs)
+	for i := range 10000 {
+		tracker.record(fmt.Sprintf("%d-%d", 101+i, i))
+	}
+	if tracker.exact != nil {
+		t.Fatalf("ordered IDs used a map with %d entries", len(tracker.exact))
+	}
+	if !tracker.duplicate("50-0") {
+		t.Fatal("ID older than the high-water mark was not deduplicated")
+	}
+	if tracker.duplicate("20000-0") {
+		t.Fatal("ID newer than the high-water mark was treated as a duplicate")
+	}
+
+	unordered := newReplayTracker("", defaultReplayDedupIDs)
+	for i := range defaultReplayDedupIDs + 100 {
+		unordered.record(fmt.Sprintf("id-%d", i))
+	}
+	if len(unordered.exact) > defaultReplayDedupIDs {
+		t.Fatalf("unordered IDs retained %d entries, want at most %d", len(unordered.exact), defaultReplayDedupIDs)
+	}
+	if unordered.duplicate("id-0") {
+		t.Fatal("evicted unordered ID was still deduplicated")
+	}
+	if !unordered.duplicate(fmt.Sprintf("id-%d", defaultReplayDedupIDs+99)) {
+		t.Fatal("recent unordered ID was not deduplicated")
+	}
+
+	unlimited := newReplayTracker("", -1)
+	for i := range defaultReplayDedupIDs * 2 {
+		unlimited.record(fmt.Sprintf("id-%d", i))
+	}
+	if !unlimited.duplicate("id-0") {
+		t.Fatal("unordered ID was evicted with the limit disabled")
+	}
+}
+
+func TestWithReplay_UnsupportedWriteDeadline(t *testing.T) {
+	mr := miniredis.RunT(t)
+	b := newTestBroadcaster(t, newTestRedisClient(t, mr.Addr()))
+
+	replayer := zsse.NewMemoryReplayer(10, 0)
+	replayer.Store(zsse.Event{Data: []byte("history")})
+
+	req := httptest.NewRequest(http.MethodGet, "/events", nil)
+	req.Header.Set(httpx.HeaderLastEventId, "0")
+	rec := httptest.NewRecorder()
+
+	_, err := b.WithReplay(rec, req, replayer, "news")
+	if !errors.Is(err, http.ErrNotSupported) {
+		t.Fatalf("WithReplay error = %v, want http.ErrNotSupported", err)
+	}
+	if len(b.conns) != 0 || len(b.held) != 0 {
+		t.Fatalf("replay state was not cleaned up: conns=%v held=%v", b.conns, b.held)
+	}
+}
+
+func TestWithReplay_DeadlineDisabledAllowsPlainWriter(t *testing.T) {
+	mr := miniredis.RunT(t)
+	b := newTestBroadcaster(t, newTestRedisClient(t, mr.Addr()), Config{
+		WriteTimeout: -1,
+	})
+
+	replayer := zsse.NewMemoryReplayer(10, 0)
+	replayer.Store(zsse.Event{Data: []byte("history")})
+
+	req := httptest.NewRequest(http.MethodGet, "/events", nil)
+	req.Header.Set(httpx.HeaderLastEventId, "0")
+	rec := httptest.NewRecorder()
+
+	stream, err := b.WithReplay(rec, req, replayer, "news")
+	if err != nil {
+		t.Fatalf("WithReplay: %v", err)
+	}
+	defer func() {
+		b.Unregister(context.Background(), stream)
+		_ = stream.Close()
+	}()
+	if !strings.Contains(rec.Body.String(), "data: history") {
+		t.Fatalf("history was not replayed: %q", rec.Body.String())
+	}
+}
+
+type replayDeadlineWriter struct {
+	header   http.Header
+	mu       sync.Mutex
+	deadline time.Time
+}
+
+func newReplayDeadlineWriter() *replayDeadlineWriter {
+	return &replayDeadlineWriter{header: make(http.Header)}
+}
+
+func (w *replayDeadlineWriter) Header() http.Header { return w.header }
+
+func (w *replayDeadlineWriter) WriteHeader(int) {}
+
+func (w *replayDeadlineWriter) Flush() {}
+
+func (w *replayDeadlineWriter) SetWriteDeadline(deadline time.Time) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.deadline = deadline
+	return nil
+}
+
+func (w *replayDeadlineWriter) Write([]byte) (int, error) {
+	w.mu.Lock()
+	deadline := w.deadline
+	w.mu.Unlock()
+	if deadline.IsZero() {
+		return 0, nil
+	}
+	if wait := time.Until(deadline); wait > 0 {
+		time.Sleep(wait)
+	}
+	return 0, os.ErrDeadlineExceeded
+}
+
+func TestWithReplay_WriteDeadline(t *testing.T) {
+	mr := miniredis.RunT(t)
+	b := newTestBroadcaster(t, newTestRedisClient(t, mr.Addr()), Config{
+		WriteTimeout: 25 * time.Millisecond,
+	})
+
+	replayer := zsse.NewMemoryReplayer(10, 0)
+	replayer.Store(zsse.Event{Data: []byte("history")})
+
+	req := httptest.NewRequest(http.MethodGet, "/events", nil)
+	req.Header.Set(httpx.HeaderLastEventId, "0")
+	rec := newReplayDeadlineWriter()
+
+	start := time.Now()
+	_, err := b.WithReplay(rec, req, replayer, "news")
+	if err == nil {
+		t.Fatal("WithReplay succeeded with a blocked writer")
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("WithReplay took %v, write deadline was not enforced", elapsed)
+	}
+	if len(b.conns) != 0 || len(b.held) != 0 {
+		t.Fatalf("replay state was not cleaned up: conns=%v held=%v", b.conns, b.held)
+	}
+}
+
+func TestWithReplay_ErrorCleansUp(t *testing.T) {
+	mr := miniredis.RunT(t)
+	b := newTestBroadcaster(t, newTestRedisClient(t, mr.Addr()))
+
+	req := httptest.NewRequest(http.MethodGet, "/events", nil)
+	req.Header.Set(httpx.HeaderLastEventId, "1-0")
+	rec := newSyncRecorder()
+
+	want := errors.New("replay failed")
+	_, err := b.WithReplay(rec, req, failingReplayer{err: want}, "news")
+	if !errors.Is(err, want) {
+		t.Fatalf("WithReplay error = %v, want %v", err, want)
+	}
+
+	if len(b.conns) != 0 {
+		t.Fatalf("connections = %v, want empty", b.conns)
+	}
+	if len(b.held) != 0 {
+		t.Fatalf("held connections = %v, want empty", b.held)
+	}
+	if len(b.connTopics) != 0 || len(b.topicSubs) != 0 {
+		t.Fatalf("subscriptions = %v/%v, want empty", b.connTopics, b.topicSubs)
+	}
+	if got := b.replayBufferBytes; got != 0 {
+		t.Fatalf("replay buffer accounting = %d, want 0", got)
+	}
+	waitForSubscribers(t, mr, b.channel("news"), 0)
+}

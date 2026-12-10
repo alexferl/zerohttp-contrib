@@ -64,6 +64,87 @@ jobs:
           name: coverage-${{ matrix.os }}-${{ matrix.go-version }}-${{ steps.sanitize.outputs.name }}
           path: ${{ matrix.module }}/coverage.txt
 
+  # Real Redis integration tests for modules that need a live server.
+  # sse/redis runs against a standalone instance and a three-shard cluster
+  # with replicas, including a master-failover check.
+  integration:
+    name: integration
+    runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:8.12-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    steps:
+      - name: Fetch Repository
+        uses: actions/checkout@v7
+
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.x'
+
+      - name: Remove go.work to avoid replace conflicts
+        run: rm go.work go.work.sum 2>/dev/null || true
+
+      - name: Start Redis Cluster
+        run: |
+          # Six servers in one container share a network namespace: three
+          # masters and three replicas on loopback ports that are also
+          # published to the host for the Go tests.
+          docker run -d --name redis-cluster \
+            -p 127.0.0.1:6380-6385:6380-6385 \
+            -p 127.0.0.1:16380-16385:16380-16385 \
+            redis:8.12-alpine sh -c '
+              for port in 6380 6381 6382 6383 6384 6385; do
+                mkdir -p /data/$port
+                redis-server --port $port --cluster-enabled yes \
+                  --cluster-config-file nodes.conf --cluster-node-timeout 5000 \
+                  --appendonly no --protected-mode no \
+                  --cluster-bus-port-protected-mode no --bind 0.0.0.0 \
+                  --cluster-announce-ip 127.0.0.1 --cluster-announce-port $port \
+                  --dir /data/$port &
+              done
+              wait
+            '
+
+          for port in 6380 6381 6382 6383 6384 6385; do
+            for i in $(seq 1 50); do
+              if docker exec redis-cluster redis-cli -p $port ping 2>/dev/null | grep -q PONG; then
+                break
+              fi
+              sleep 0.2
+            done
+          done
+
+          docker exec redis-cluster redis-cli --cluster create \
+            127.0.0.1:6380 127.0.0.1:6381 127.0.0.1:6382 \
+            127.0.0.1:6383 127.0.0.1:6384 127.0.0.1:6385 \
+            --cluster-replicas 1 --cluster-yes
+
+          for i in $(seq 1 100); do
+            if docker exec redis-cluster redis-cli -p 6380 cluster info | tr -d '\r' | grep -q '^cluster_state:ok'; then
+              exit 0
+            fi
+            sleep 0.2
+          done
+          echo "Redis Cluster did not become ready" >&2
+          docker logs redis-cluster >&2
+          exit 1
+
+      - name: Run Redis integration tests
+        working-directory: sse/redis
+        env:
+          REDIS_ADDR: 127.0.0.1:6379
+          REDIS_CLUSTER_ADDR: 127.0.0.1:6380,127.0.0.1:6381,127.0.0.1:6382
+          REDIS_CLUSTER_FAILOVER: 1
+        run: go run gotest.tools/gotestsum@latest -f testname -- ./... -tags=integration -race -count=1 -shuffle=on
+
   # Merge coverage and upload to Coveralls
   coverage:
     name: coverage

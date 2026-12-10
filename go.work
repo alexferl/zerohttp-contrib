@@ -20,6 +20,7 @@ use (
 	./examples/middleware/jwtauth
 	./examples/middleware/ratelimit
 	./examples/middleware/tracer
+	./examples/sse/redis
 	./extensions/autocert
 	./extensions/http3
 	./extensions/websocket
@@ -37,6 +38,7 @@ use (
 	./middleware/ratelimit/redis
 	./middleware/tracer
 	./middleware/tracer/otel
+	./sse/redis
 	./storage
 	./storage/redis
 )

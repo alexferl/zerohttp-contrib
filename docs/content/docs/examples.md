@@ -1,6 +1,6 @@
 ---
 title: Examples
-weight: 6
+weight: 7
 ---
 
 Every module has a runnable example under
@@ -46,6 +46,12 @@ go run .
 | [`middleware/jwtauth`](https://github.com/alexferl/zerohttp-contrib/tree/master/examples/middleware/jwtauth) | JWX tokens, refresh rotation, and Redis revocation |
 | [`middleware/ratelimit`](https://github.com/alexferl/zerohttp-contrib/tree/master/examples/middleware/ratelimit) | Distributed sliding-window rate limits |
 | [`middleware/tracer`](https://github.com/alexferl/zerohttp-contrib/tree/master/examples/middleware/tracer) | OpenTelemetry traces exported to Jaeger |
+
+## SSE backends
+
+| Example | Description |
+|---|---|
+| [`sse/redis`](https://github.com/alexferl/zerohttp-contrib/tree/master/examples/sse/redis) | Cross-instance SSE broadcast over Redis Pub/Sub |
 
 Complete applications built on zerohttp and this repository are listed in the
 [zerohttp examples page](https://alexferl.github.io/zerohttp/docs/examples/).
