@@ -90,12 +90,12 @@ import (
 
     zh "github.com/alexferl/zerohttp"
     zratelimit "github.com/alexferl/zerohttp/middleware/ratelimit"
-    "github.com/alexferl/zerohttp-contrib/middleware/ratelimit"
+    redisratelimit "github.com/alexferl/zerohttp-contrib/middleware/ratelimit/redis"
     "github.com/redis/go-redis/v9"
 )
 
 client := redis.NewClient(&redis.Options{Addr: "localhost:6379"})
-store := ratelimit.NewRedisStore(client, ratelimit.RedisStoreConfig{
+store := redisratelimit.New(client, redisratelimit.Config{
     Algorithm: zratelimit.TokenBucket,
     Window:    time.Minute,
     Rate:      100,

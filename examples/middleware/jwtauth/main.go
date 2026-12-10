@@ -9,7 +9,7 @@ import (
 
 	zh "github.com/alexferl/zerohttp"
 	"github.com/alexferl/zerohttp-contrib/middleware/jwtauth"
-	zstorage "github.com/alexferl/zerohttp-contrib/storage"
+	redisstorage "github.com/alexferl/zerohttp-contrib/storage/redis"
 	zjwtauth "github.com/alexferl/zerohttp/middleware/jwtauth"
 	"github.com/lestrrat-go/jwx/v3/jwa"
 	"github.com/lestrrat-go/jwx/v3/jwk"
@@ -48,7 +48,7 @@ func main() {
 	// Create TokenStore using lestrrat-go/jwx with Redis storage. Redis
 	// implements storage.Locker, so NewAtomicTokenStore makes refresh token
 	// rotation single-use.
-	redisStorage := zstorage.NewRedisStorage(redisClient, zstorage.RedisStorageConfig{
+	redisStorage := redisstorage.New(redisClient, redisstorage.Config{
 		KeyPrefix: "myapp:",
 	})
 

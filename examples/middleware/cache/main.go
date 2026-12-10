@@ -8,7 +8,7 @@ import (
 	"time"
 
 	zh "github.com/alexferl/zerohttp"
-	"github.com/alexferl/zerohttp-contrib/middleware/cache"
+	rediscache "github.com/alexferl/zerohttp-contrib/middleware/cache/redis"
 	"github.com/alexferl/zerohttp/httpx"
 	zcache "github.com/alexferl/zerohttp/middleware/cache"
 	"github.com/redis/go-redis/v9"
@@ -29,7 +29,7 @@ func main() {
 	}
 
 	// Create Redis-backed cache store
-	cacheStore := cache.NewRedisStore(client, cache.RedisStoreConfig{
+	cacheStore := rediscache.New(client, rediscache.Config{
 		KeyPrefix: "zerohttp:cache",
 	})
 
