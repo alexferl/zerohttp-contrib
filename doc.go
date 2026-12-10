@@ -29,12 +29,16 @@
 //
 // # Middleware
 //
-//   - middleware/cache - Redis store for response caching
+//   - middleware/cache/redis - Redis store for response caching
 //   - middleware/compress - Brotli/Zstd compression
-//   - middleware/idempotency - Redis store for idempotency
+//   - middleware/idempotency/redis - Redis store for idempotency
 //   - middleware/jwtauth - JWT support via lestrrat-go/jwx
-//   - middleware/ratelimit - Redis store for distributed rate limiting
+//   - middleware/ratelimit/redis - Redis store for distributed rate limiting
 //   - middleware/tracer - OpenTelemetry tracer adapter
+//
+// # Storage
+//
+//   - storage/redis - Redis adapter implementing storage.Storage
 //
 // # Installation
 //

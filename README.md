@@ -62,18 +62,25 @@ Use JSON arrays and objects when an environment value contains commas.
 
 | Middleware               | Description                                                           | Example                                                            |
 |--------------------------|-----------------------------------------------------------------------|--------------------------------------------------------------------|
-| `middleware/cache`       | Redis store for response caching                                      | [examples/middleware/cache](examples/middleware/cache)             |
+| `middleware/cache/redis` | Redis store for response caching                                      | [examples/middleware/cache](examples/middleware/cache)             |
 | `middleware/compress`    | Brotli/Zstd compression                                               | [examples/middleware/compress](examples/middleware/compress)       |
-| `middleware/idempotency` | Redis store for idempotency                                           | [examples/middleware/idempotency](examples/middleware/idempotency) |
+| `middleware/idempotency/redis` | Redis store for idempotency                                     | [examples/middleware/idempotency](examples/middleware/idempotency) |
 | `middleware/jwtauth`     | JWT support via [lestrrat-go/jwx](https://github.com/lestrrat-go/jwx) | [examples/middleware/jwtauth](examples/middleware/jwtauth)         |
-| `middleware/ratelimit`   | Redis store for distributed limits                                    | [examples/middleware/ratelimit](examples/middleware/ratelimit)     |
+| `middleware/ratelimit/redis`   | Redis store for distributed limits                              | [examples/middleware/ratelimit](examples/middleware/ratelimit)     |
 | `middleware/tracer`      | OpenTelemetry tracer adapter                                          | [examples/middleware/tracer](examples/middleware/tracer)           |
+
+Backend modules live under the interface they implement, so additional
+backends can share the same parent path. The older `middleware/cache`,
+`middleware/idempotency`, and `middleware/ratelimit` modules remain available
+for compatibility.
 
 ## Storage
 
 | Storage        | Description                                           |
 |----------------|-------------------------------------------------------|
-| `storage`      | Redis adapter implementing `zerohttp/storage.Storage` |
+| `storage/redis` | Redis adapter implementing `zerohttp/storage.Storage` |
+
+The older `storage` module remains available for compatibility.
 
 ## Structure
 

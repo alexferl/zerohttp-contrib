@@ -3,39 +3,42 @@ title: Storage
 weight: 5
 ---
 
-The storage module provides a Redis implementation of zerohttp's
+The Redis module under `storage/redis` provides an implementation of zerohttp's
 `storage.Storage` interface, plus the optional `Locker` and `Inspector`
 interfaces that middleware use for distributed coordination.
 
 ```shell
-go get github.com/alexferl/zerohttp-contrib/storage
+go get github.com/alexferl/zerohttp-contrib/storage/redis
 go get github.com/redis/go-redis/v9
 ```
 
 ## Usage
 
+The package is named `storage`, so alias the import to distinguish it from the
+zerohttp storage package.
+
 ```go
 import (
-    zstorage "github.com/alexferl/zerohttp-contrib/storage"
+    redisstorage "github.com/alexferl/zerohttp-contrib/storage/redis"
     "github.com/redis/go-redis/v9"
 )
 
 client := redis.NewClient(&redis.Options{Addr: "localhost:6379"})
 
-storage := zstorage.NewRedisStorage(client, zstorage.RedisStorageConfig{
+storage := redisstorage.New(client, redisstorage.Config{
     KeyPrefix: "myapp:",
     LockTTL:   30 * time.Second,
 })
 ```
 
-`RedisStorageConfig` fields:
+`redisstorage.Config` fields:
 
 | Field | Default | Description |
 |---|---|---|
 | `KeyPrefix` | empty | Prefix prepended to every key. |
 | `LockTTL` | `30s` | Default TTL for distributed locks. |
 
-`RedisStorage` implements:
+`redisstorage.Storage` implements:
 
 - `storage.Storage`: `Get`, `Set`, `Delete`, `Close`.
 - `storage.Locker`: `Lock`, `Unlock`, using a token so an expired lock held by
@@ -44,7 +47,7 @@ storage := zstorage.NewRedisStorage(client, zstorage.RedisStorageConfig{
 
 ## When to use it
 
-Use `storage` directly when building a custom middleware backend or when
+Use `storage/redis` directly when building a custom middleware backend or when
 wrapping it for JWT revocation. The cache, idempotency, and rate-limit modules
 ship their own Redis stores because they serialize middleware-specific records
 and use Lua scripts for atomic operations.
@@ -59,8 +62,13 @@ tokenStore := jwtauth.NewAtomicTokenStore(jwtauth.Config{
 })
 ```
 
+## Legacy module
+
+The older `storage` module keeps its `NewRedisStorage` API for compatibility.
+New code should use `storage/redis`.
+
 ## Reference
 
-- [API reference](https://pkg.go.dev/github.com/alexferl/zerohttp-contrib/storage)
+- [API reference](https://pkg.go.dev/github.com/alexferl/zerohttp-contrib/storage/redis)
 - [zerohttp storage interface](https://alexferl.github.io/zerohttp/docs/packages/storage/)
 - [JWT auth module]({{< ref "/docs/middleware/jwtauth" >}})
