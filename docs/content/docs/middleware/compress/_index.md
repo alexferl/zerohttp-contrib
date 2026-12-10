@@ -13,5 +13,5 @@ pulls the codec dependency it uses.
   {{< card link="zstd" title="Zstd" icon="cube" >}}
 {{< /cards >}}
 
-The older `middleware/compress` module provides both providers from a single
-module and keeps its `BrotliProvider` and `ZstdProvider` API for compatibility.
+The older `middleware/compress` module is deprecated and forwards its
+`BrotliProvider` and `ZstdProvider` API to these modules for compatibility.

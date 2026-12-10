@@ -10,5 +10,5 @@ separate module under `middleware/tracer/<library>`.
   {{< card link="otel" title="OpenTelemetry" icon="chart-bar" >}}
 {{< /cards >}}
 
-The older `middleware/tracer` module remains available with its existing API
+The older `middleware/tracer` module is deprecated and forwards to this module
 for compatibility.

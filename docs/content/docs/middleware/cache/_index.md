@@ -11,5 +11,5 @@ module under `middleware/cache/<backend>`.
   {{< card link="redis" title="Redis" icon="server" >}}
 {{< /cards >}}
 
-The older `middleware/cache` module remains available with its `NewRedisStore`
-API for compatibility.
+The older `middleware/cache` module is deprecated and forwards to this module
+for compatibility.

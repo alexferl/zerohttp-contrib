@@ -1,5 +1,7 @@
 github.com/alexferl/zerohttp v1.7.0 h1:n6XHTn96W21/qUk+4LhIgK06Cr+n3B2QGv/3Ds3ZvV8=
 github.com/alexferl/zerohttp v1.7.0/go.mod h1:6vuBFYrLVjQ9ESdY9zc5qq0anzMKd2kFV3eo8mD4ZOY=
+github.com/alexferl/zerohttp-contrib/middleware/jwtauth/jwx v0.1.0 h1:9G3KkJ9kkAfGfCwc9w2GNc3xf9hPkBhl2thDqVxp1ME=
+github.com/alexferl/zerohttp-contrib/middleware/jwtauth/jwx v0.1.0/go.mod h1:4fwIRLASnAgRADSgah0qyWvo47KN3wdf8ilr1hci1Dg=
 github.com/davecgh/go-spew v1.1.0/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/decred/dcrd/dcrec/secp256k1/v4 v4.4.1 h1:5RVFMOWjMyRy8cARdy79nAmgYw3hK/4HUq48LQ6Wwqo=
 github.com/decred/dcrd/dcrec/secp256k1/v4 v4.4.1/go.mod h1:ZXNYxsqcloTdSy/rNShjYzMhyjf0LaoftYK0p+A3h40=

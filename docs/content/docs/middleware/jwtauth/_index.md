@@ -11,5 +11,5 @@ module under `middleware/jwtauth/<library>`.
   {{< card link="jwx" title="JWX" icon="key" >}}
 {{< /cards >}}
 
-The older `middleware/jwtauth` module remains available with its existing API
+The older `middleware/jwtauth` module is deprecated and forwards to this module
 for compatibility.

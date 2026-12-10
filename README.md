@@ -73,8 +73,9 @@ Use JSON arrays and objects when an environment value contains commas.
 Backend modules live under the interface they implement, so additional
 backends can share the same parent path. The older `middleware/cache`,
 `middleware/compress`, `middleware/idempotency`, `middleware/jwtauth`,
-`middleware/ratelimit`, and `middleware/tracer` modules remain available for
-compatibility.
+`middleware/ratelimit`, and `middleware/tracer` modules are deprecated
+compatibility shims that forward to the leaves. The older `storage` module is
+also a deprecated compatibility shim.
 
 ## Storage
 
