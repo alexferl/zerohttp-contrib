@@ -2,6 +2,8 @@
 
 Optional adapters and extensions for [zerohttp](https://github.com/alexferl/zerohttp). Each module is standalone - import only what you need.
 
+Full documentation: [alexferl.github.io/zerohttp-contrib](https://alexferl.github.io/zerohttp-contrib/)
+
 ## Installation
 
 ```bash
