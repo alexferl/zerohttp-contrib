@@ -8,7 +8,8 @@ import (
 	"time"
 
 	zh "github.com/alexferl/zerohttp"
-	redissses "github.com/alexferl/zerohttp-contrib/sse/redis"
+	redissse "github.com/alexferl/zerohttp-contrib/sse/redis"
+	"github.com/alexferl/zerohttp/metrics"
 	"github.com/alexferl/zerohttp/sse"
 	"github.com/redis/go-redis/v9"
 )
@@ -22,13 +23,20 @@ func main() {
 	client := redis.NewClient(&redis.Options{Addr: "localhost:6379"})
 	defer func() { _ = client.Close() }()
 
-	broadcaster := redissses.New(client, redissses.Config{
+	// The broadcaster is built before the app, so create the registry first and
+	// hand the same one to both through metrics.Config.Registry.
+	registry := metrics.NewRegistry()
+	broadcaster := redissse.New(client, redissse.Config{
 		ChannelPrefix: "example:sse:",
+		Metrics:       registry,
 	})
 	defer func() { _ = broadcaster.Close() }()
 
-	replayer := redissses.NewReplayer(client, redissses.ReplayerConfig{
-		StreamKey: "example:sse:news",
+	// Topic tags entries so several topic-scoped replayers can share one stream.
+	replayer := redissse.NewReplayer(client, redissse.ReplayerConfig{
+		StreamKey: "example:sse:events",
+		Topic:     "news",
+		Metrics:   registry,
 	})
 
 	// WriteTimeout must stay zero for long-lived SSE connections.
@@ -39,7 +47,13 @@ func main() {
 		IdleTimeout:  120 * time.Second,
 	}
 
-	app := zh.New(zh.Config{Server: server})
+	app := zh.New(zh.Config{
+		Server: server,
+		Metrics: metrics.Config{
+			Enabled:  new(true),
+			Registry: registry,
+		},
+	})
 
 	app.GET("/events/all", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
 		stream, err := sse.New(w, r)
@@ -57,17 +71,14 @@ func main() {
 	}))
 
 	app.GET("/events", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
-		// Replays events after Last-Event-ID before returning the connection.
-		stream, err := sse.WithReplay(w, r, replayer)
+		// WithReplay registers and subscribes, then replays events after
+		// Last-Event-ID while holding live delivery so nothing is missed.
+		stream, err := broadcaster.WithReplay(w, r, replayer, "news")
 		if err != nil {
 			return err
 		}
 		defer func() { _ = stream.Close() }()
-
-		broadcaster.Register(r.Context(), stream)
 		defer broadcaster.Unregister(r.Context(), stream)
-
-		broadcaster.Subscribe(r.Context(), stream, "news")
 		defer broadcaster.Unsubscribe(r.Context(), stream, "news")
 
 		_ = stream.Send(sse.Event{Name: "info", Data: []byte("subscribed to news")})

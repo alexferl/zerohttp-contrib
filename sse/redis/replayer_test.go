@@ -62,6 +62,234 @@ func TestReplayer_StoreAndReplay(t *testing.T) {
 	if count != 2 || len(replayed) != 2 {
 		t.Fatalf("replayed %d events after %q, want 2", count, first.ID)
 	}
+
+	stats := r.Stats()
+	if stats.Stored != 3 {
+		t.Fatalf("Stored = %d, want 3", stats.Stored)
+	}
+	if stats.Replayed != 5 {
+		t.Fatalf("Replayed = %d, want 5", stats.Replayed)
+	}
+}
+
+func TestReplayer_TopicScoping(t *testing.T) {
+	mr := miniredis.RunT(t)
+	client := newTestRedisClient(t, mr.Addr())
+	const key = "shared-events"
+
+	news := NewReplayer(client, ReplayerConfig{StreamKey: key, Topic: "news"})
+	sports := NewReplayer(client, ReplayerConfig{StreamKey: key, Topic: "sports"})
+	all := NewReplayer(client, ReplayerConfig{StreamKey: key})
+
+	firstNews := news.Store(zsse.Event{Name: "n1", Data: []byte("n1")})
+	sports.Store(zsse.Event{Name: "s1", Data: []byte("s1")})
+	news.Store(zsse.Event{Name: "n2", Data: []byte("n2")})
+
+	collect := func(r *Replayer, afterID string) []string {
+		t.Helper()
+		var got []string
+		count, err := r.Replay(afterID, func(event zsse.Event) error {
+			got = append(got, string(event.Data))
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("Replay: %v", err)
+		}
+		if count != len(got) {
+			t.Fatalf("count = %d, collected %d events", count, len(got))
+		}
+		return got
+	}
+
+	newsEvents := collect(news, "")
+	if strings.Join(newsEvents, ",") != "n1,n2" {
+		t.Fatalf("news replay = %v, want [n1 n2]", newsEvents)
+	}
+	newsAfter := collect(news, firstNews.ID)
+	if strings.Join(newsAfter, ",") != "n2" {
+		t.Fatalf("news replay after %q = %v, want [n2]", firstNews.ID, newsAfter)
+	}
+	sportsEvents := collect(sports, "")
+	if strings.Join(sportsEvents, ",") != "s1" {
+		t.Fatalf("sports replay = %v, want [s1]", sportsEvents)
+	}
+	allEvents := collect(all, "")
+	if len(allEvents) != 3 {
+		t.Fatalf("unscoped replay = %v, want 3 events", allEvents)
+	}
+}
+
+func TestReplayer_SizeLimit(t *testing.T) {
+	mr := miniredis.RunT(t)
+	errs := make(chan error, 1)
+	r := NewReplayer(newTestRedisClient(t, mr.Addr()), ReplayerConfig{
+		MaxEventBytes: 64,
+		OnError: func(err error) {
+			select {
+			case errs <- err:
+			default:
+			}
+		},
+	})
+
+	stored := r.Store(zsse.Event{Data: []byte(strings.Repeat("x", 256))})
+	if stored.ID != "" {
+		t.Fatalf("Store assigned ID %q to an oversized event", stored.ID)
+	}
+
+	select {
+	case err := <-errs:
+		if !strings.Contains(err.Error(), "MaxEventBytes") {
+			t.Fatalf("error = %v, want size limit error", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for size limit error")
+	}
+	stats := r.Stats()
+	if stats.Stored != 0 {
+		t.Fatalf("Stored = %d, want 0", stats.Stored)
+	}
+	if stats.Dropped != 1 {
+		t.Fatalf("Dropped = %d, want 1", stats.Dropped)
+	}
+}
+
+func TestReplayer_SizeLimitDisabled(t *testing.T) {
+	mr := miniredis.RunT(t)
+	r := NewReplayer(newTestRedisClient(t, mr.Addr()), ReplayerConfig{MaxEventBytes: -1})
+
+	stored := r.Store(zsse.Event{Data: []byte(strings.Repeat("x", 4096))})
+	if stored.ID == "" {
+		t.Fatal("Store did not assign an ID with the size limit disabled")
+	}
+	if got := r.Stats().Dropped; got != 0 {
+		t.Fatalf("Dropped = %d, want 0", got)
+	}
+}
+
+type blockingStreamClient struct {
+	StreamClient
+}
+
+func (blockingStreamClient) XAdd(ctx context.Context, _ *redis.XAddArgs) *redis.StringCmd {
+	<-ctx.Done()
+	return redis.NewStringResult("", ctx.Err())
+}
+
+func (blockingStreamClient) XRange(ctx context.Context, _, _, _ string) *redis.XMessageSliceCmd {
+	<-ctx.Done()
+	return redis.NewXMessageSliceCmdResult(nil, ctx.Err())
+}
+
+func (blockingStreamClient) XRangeN(ctx context.Context, _, _, _ string, _ int64) *redis.XMessageSliceCmd {
+	<-ctx.Done()
+	return redis.NewXMessageSliceCmdResult(nil, ctx.Err())
+}
+
+type countingStreamClient struct {
+	StreamClient
+	rangeCalls atomic.Int64
+}
+
+func (c *countingStreamClient) XRangeN(ctx context.Context, stream, start, stop string, count int64) *redis.XMessageSliceCmd {
+	c.rangeCalls.Add(1)
+	return c.StreamClient.XRangeN(ctx, stream, start, stop, count)
+}
+
+func TestReplayer_ReplayPaginates(t *testing.T) {
+	mr := miniredis.RunT(t)
+	counting := &countingStreamClient{StreamClient: newTestRedisClient(t, mr.Addr())}
+	r := NewReplayer(counting)
+
+	const total = replayPageSize + 50
+	ids := make([]string, total)
+	for i := range total {
+		ids[i] = r.Store(zsse.Event{Data: []byte("x")}).ID
+	}
+
+	var got []string
+	count, err := r.Replay("", func(event zsse.Event) error {
+		got = append(got, event.ID)
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("Replay: %v", err)
+	}
+	if count != total || len(got) != total {
+		t.Fatalf("Replay sent %d events (count %d), want %d", len(got), count, total)
+	}
+	for i := range total {
+		if got[i] != ids[i] {
+			t.Fatalf("event %d ID = %q, want %q", i, got[i], ids[i])
+		}
+	}
+	if calls := counting.rangeCalls.Load(); calls < 2 {
+		t.Fatalf("XRANGE calls = %d, want at least 2 pages", calls)
+	}
+
+	// The afterID boundary must not be sent again when it falls on a page edge.
+	counting.rangeCalls.Store(0)
+	got = got[:0]
+	count, err = r.Replay(ids[replayPageSize-1], func(event zsse.Event) error {
+		got = append(got, event.ID)
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("Replay after page edge: %v", err)
+	}
+	if count != total-replayPageSize || len(got) != total-replayPageSize {
+		t.Fatalf("Replay after page edge sent %d events (count %d), want %d",
+			len(got), count, total-replayPageSize)
+	}
+	if got[0] != ids[replayPageSize] {
+		t.Fatalf("first event after boundary = %q, want %q", got[0], ids[replayPageSize])
+	}
+}
+
+func TestReplayer_OperationTimeout(t *testing.T) {
+	mr := miniredis.RunT(t)
+	errs := make(chan error, 1)
+	r := NewReplayer(blockingStreamClient{StreamClient: newTestRedisClient(t, mr.Addr())}, ReplayerConfig{
+		OperationTimeout: 25 * time.Millisecond,
+		OnError: func(err error) {
+			select {
+			case errs <- err:
+			default:
+			}
+		},
+	})
+
+	start := time.Now()
+	r.Store(zsse.Event{Data: []byte("x")})
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("Store took %v, operation timeout was not enforced", elapsed)
+	}
+	select {
+	case err := <-errs:
+		if !strings.Contains(err.Error(), "context deadline exceeded") {
+			t.Fatalf("Store error = %v, want deadline exceeded", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for store timeout")
+	}
+
+	start = time.Now()
+	if _, err := r.Replay("", func(zsse.Event) error { return nil }); err == nil {
+		t.Fatal("Replay did not return a timeout error")
+	} else if !strings.Contains(err.Error(), "context deadline exceeded") {
+		t.Fatalf("Replay error = %v, want deadline exceeded", err)
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("Replay took %v, operation timeout was not enforced", elapsed)
+	}
+
+	stats := r.Stats()
+	if stats.StoreErrors != 1 {
+		t.Fatalf("StoreErrors = %d, want 1", stats.StoreErrors)
+	}
+	if stats.ReplayErrors != 1 {
+		t.Fatalf("ReplayErrors = %d, want 1", stats.ReplayErrors)
+	}
 }
 
 func TestReplayer_MaxLen(t *testing.T) {
@@ -89,21 +317,132 @@ func TestReplayer_ReplayStopsOnSendError(t *testing.T) {
 	r.Store(zsse.Event{Data: []byte("2")})
 
 	want := errors.New("send failed")
-	count, err := r.Replay("", func(zsse.Event) error { return want })
+	sends := 0
+	count, err := r.Replay("", func(zsse.Event) error {
+		sends++
+		if sends == 2 {
+			return want
+		}
+		return nil
+	})
 	if !errors.Is(err, want) {
 		t.Fatalf("Replay error = %v, want %v", err, want)
 	}
+	if count != 1 {
+		t.Fatalf("count = %d, want 1 successful send", count)
+	}
+	if got := r.Stats().Replayed; got != 1 {
+		t.Fatalf("Replayed = %d, want 1 after partial replay", got)
+	}
+}
+
+func TestReplayer_ReplayDropsOversizedEntry(t *testing.T) {
+	mr := miniredis.RunT(t)
+	client := newTestRedisClient(t, mr.Addr())
+
+	writer := NewReplayer(client, ReplayerConfig{MaxEventBytes: -1})
+	stored := writer.Store(zsse.Event{Data: []byte(strings.Repeat("x", 1024))})
+	if stored.ID == "" {
+		t.Fatal("Store did not persist the oversized entry")
+	}
+
+	errs := make(chan error, 1)
+	reader := NewReplayer(client, ReplayerConfig{
+		MaxEventBytes: 64,
+		OnError: func(err error) {
+			select {
+			case errs <- err:
+			default:
+			}
+		},
+	})
+	count, err := reader.Replay("", func(zsse.Event) error { return nil })
+	if err != nil {
+		t.Fatalf("Replay: %v", err)
+	}
 	if count != 0 {
-		t.Fatalf("count = %d, want 0", count)
+		t.Fatalf("replayed %d events, want 0", count)
+	}
+	select {
+	case err := <-errs:
+		if !strings.Contains(err.Error(), "MaxEventBytes") {
+			t.Fatalf("error = %v, want size limit error", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for replay size error")
+	}
+	if got := reader.Stats().Dropped; got != 1 {
+		t.Fatalf("Dropped = %d, want 1", got)
+	}
+}
+
+func TestReplayer_MaxLenNegativeDisablesTrim(t *testing.T) {
+	mr := miniredis.RunT(t)
+	r, client := newTestReplayer(t, mr.Addr(), ReplayerConfig{MaxLen: -1})
+	if r.maxLen != -1 {
+		t.Fatalf("maxLen = %d, want -1", r.maxLen)
+	}
+
+	for range 3 {
+		r.Store(zsse.Event{Data: []byte("x")})
+	}
+	if got := client.XLen(context.Background(), r.key).Val(); got != 3 {
+		t.Fatalf("stream length = %d, want 3", got)
+	}
+	if got := r.Stats().Stored; got != 3 {
+		t.Fatalf("Stored = %d, want 3", got)
+	}
+}
+
+func TestReplayer_OnErrorPanicIsRecovered(t *testing.T) {
+	mr := miniredis.RunT(t)
+	r, _ := newTestReplayer(t, mr.Addr(), ReplayerConfig{
+		MaxEventBytes: 1,
+		OnError:       func(error) { panic("boom") },
+	})
+
+	event := r.Store(zsse.Event{Data: []byte("too large")})
+	if event.ID != "" {
+		t.Fatalf("oversized store returned ID %q", event.ID)
+	}
+	if got := r.Stats().Dropped; got != 1 {
+		t.Fatalf("Dropped = %d, want 1", got)
 	}
 }
 
 func TestReplayer_ReplayInvalidID(t *testing.T) {
 	mr := miniredis.RunT(t)
-	r, _ := newTestReplayer(t, mr.Addr())
+	errs := make(chan error, 1)
+	r, _ := newTestReplayer(t, mr.Addr(), ReplayerConfig{
+		OnError: func(err error) {
+			select {
+			case errs <- err:
+			default:
+			}
+		},
+	})
+	r.Store(zsse.Event{Data: []byte("one")})
+	r.Store(zsse.Event{Data: []byte("two")})
 
-	if _, err := r.Replay("not-an-id", func(zsse.Event) error { return nil }); err == nil {
-		t.Fatal("Replay accepted an invalid ID")
+	var replayed []zsse.Event
+	count, err := r.Replay("not-an-id", func(event zsse.Event) error {
+		replayed = append(replayed, event)
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("Replay: %v", err)
+	}
+	if count != 2 || len(replayed) != 2 {
+		t.Fatalf("Replay sent %d events (count %d), want 2", len(replayed), count)
+	}
+
+	select {
+	case err := <-errs:
+		if !strings.Contains(err.Error(), "invalid Last-Event-ID") {
+			t.Fatalf("OnError = %v, want invalid Last-Event-ID", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("invalid Last-Event-ID was not reported through OnError")
 	}
 }
 
@@ -140,6 +479,9 @@ func TestReplayer_StoreReportsError(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("timed out waiting for store error")
 	}
+	if got := r.Stats().StoreErrors; got != 1 {
+		t.Fatalf("StoreErrors = %d, want 1", got)
+	}
 }
 
 func TestReplayer_ReplaySkipsMalformedEntries(t *testing.T) {
@@ -173,6 +515,9 @@ func TestReplayer_ReplaySkipsMalformedEntries(t *testing.T) {
 	}
 	if got := decodeErrs.Load(); got != 2 {
 		t.Fatalf("reported %d malformed entries, want 2", got)
+	}
+	if got := r.Stats().DecodeErrors; got != 2 {
+		t.Fatalf("DecodeErrors = %d, want 2", got)
 	}
 	if stored.ID == "" {
 		t.Fatal("valid event has no ID")

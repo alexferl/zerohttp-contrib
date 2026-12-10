@@ -3,7 +3,7 @@ module github.com/alexferl/zerohttp-contrib/sse/redis
 go 1.27.0
 
 require (
-	github.com/alexferl/zerohttp v1.7.0
+	github.com/alexferl/zerohttp v1.9.1
 	github.com/alicebob/miniredis/v2 v2.37.0
 	github.com/redis/go-redis/v9 v9.24.1
 )

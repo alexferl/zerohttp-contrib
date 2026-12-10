@@ -39,9 +39,15 @@ An instance only subscribes to a topic's Redis channel while it has local
 subscribers, so `/events/all` connections do not create per-topic
 subscriptions.
 
-Published news events are stored in a Redis Stream. Reconnect with the last ID
-you received to replay missed events:
+Published news events are stored in a Redis Stream and tagged with the `news`
+topic, so additional topic-scoped replayers can share the same stream.
+`WithReplay` holds live delivery while catching up, so events published during
+replay are not lost. Reconnect with the last ID you received to replay missed
+events:
 
 ```bash
 curl -N -H 'Last-Event-ID: <id-from-a-previous-event>' localhost:8080/events
 ```
+
+The example shares one metrics registry between the app and the broadcaster and
+replayer, so `http://localhost:9090/metrics` exposes their counters and gauges.
