@@ -1,6 +1,6 @@
 ---
-title: Storage
-weight: 5
+title: Redis
+weight: 1
 ---
 
 The Redis module under `storage/redis` provides an implementation of zerohttp's
@@ -61,11 +61,6 @@ tokenStore := jwtauth.NewAtomicTokenStore(jwtauth.Config{
     Storage: storage,
 })
 ```
-
-## Legacy module
-
-The older `storage` module keeps its `NewRedisStorage` API for compatibility.
-New code should use `storage/redis`.
 
 ## Reference
 

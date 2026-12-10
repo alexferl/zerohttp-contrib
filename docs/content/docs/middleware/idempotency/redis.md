@@ -1,6 +1,6 @@
 ---
-title: Idempotency
-weight: 3
+title: Redis
+weight: 1
 ---
 
 The Redis module under `middleware/idempotency/redis` provides an
@@ -47,11 +47,6 @@ The store implements both `idempotency.Store` and `zerohttp/storage.Locker`, so
 concurrent requests with the same idempotency key wait for the in-flight
 request instead of processing twice. See the core idempotency page for key
 requirements, TTLs, and response handling.
-
-## Legacy module
-
-The older `middleware/idempotency` module keeps its `NewRedisStore` API for
-compatibility. New code should use `middleware/idempotency/redis`.
 
 ## Reference
 

@@ -1,5 +1,5 @@
 ---
-title: Cache
+title: Redis
 weight: 1
 ---
 
@@ -46,13 +46,6 @@ The client may be `*redis.Client`, `*redis.ClusterClient`,
 `redis.UniversalClient`, or any type implementing the module's `Client`
 interface. Middleware behavior, invalidation, and `cache.Record` are documented
 in the core cache page.
-
-## Legacy module
-
-The older `middleware/cache` module keeps its `NewRedisStore` API for
-compatibility. New code should use `middleware/cache/redis`. The older module
-continues to implement the same core `cache.Store` interface, so switching is a
-matter of changing the import path and type names.
 
 ## Reference
 

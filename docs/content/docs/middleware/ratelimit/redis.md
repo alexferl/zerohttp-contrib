@@ -1,6 +1,6 @@
 ---
-title: Rate limiting
-weight: 5
+title: Redis
+weight: 1
 ---
 
 The Redis module under `middleware/ratelimit/redis` provides an implementation
@@ -56,11 +56,6 @@ each key.
 
 The Redis store uses Lua scripts so check and record are atomic. Keys expire
 automatically after their window elapses.
-
-## Legacy module
-
-The older `middleware/ratelimit` module keeps its `NewRedisStore` API for
-compatibility. New code should use `middleware/ratelimit/redis`.
 
 ## Reference
 
