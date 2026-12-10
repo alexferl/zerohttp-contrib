@@ -26,6 +26,8 @@ use (
 	./middleware/cache
 	./middleware/cache/redis
 	./middleware/compress
+	./middleware/compress/brotli
+	./middleware/compress/zstd
 	./middleware/idempotency
 	./middleware/idempotency/redis
 	./middleware/jwtauth
