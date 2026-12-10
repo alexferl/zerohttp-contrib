@@ -1,0 +1,40 @@
+# Redis SSE Example
+
+This example broadcasts Server-Sent Events across server instances using Redis
+Pub/Sub.
+
+## Running the Example
+
+Start Redis, then run two instances on different ports:
+
+```bash
+ADDR=:8080 go run .
+ADDR=:8081 go run .
+```
+
+Open an event stream on each instance:
+
+```bash
+curl -N localhost:8080/events
+curl -N localhost:8081/events
+```
+
+Publish to the `news` topic from either instance:
+
+```bash
+curl -X POST 'localhost:8080/publish?msg=hello'
+```
+
+Both streams receive the event, including the stream attached to the instance
+that did not publish it.
+
+Global broadcasts work the same way with `/events/all` and `/broadcast`:
+
+```bash
+curl -N localhost:8080/events/all
+curl -X POST 'localhost:8081/broadcast?msg=everyone'
+```
+
+An instance only subscribes to a topic's Redis channel while it has local
+subscribers, so `/events/all` connections do not create per-topic
+subscriptions.
