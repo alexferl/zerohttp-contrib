@@ -12,6 +12,12 @@ cd examples/middleware/cache
 go run .
 ```
 
+## Configuration
+
+| Example | Description |
+|---|---|
+| [`config`](https://github.com/alexferl/zerohttp-contrib/tree/master/examples/config) | TOML, environment, and flag loading with explicit registrations |
+
 ## Adapters
 
 | Example | Description |

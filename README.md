@@ -15,9 +15,9 @@ Root modules use their directory name directly, for example
 
 ## Configuration
 
-| Module   | Description                                                                                        |
-|----------|----------------------------------------------------------------------------------------------------|
-| `config` | TOML, environment, and flag loader built on [viper](https://github.com/spf13/viper) and [pflag](https://github.com/spf13/pflag) |
+| Module   | Description                                                                                        | Example |
+|----------|----------------------------------------------------------------------------------------------------|---------|
+| `config` | TOML, environment, and flag loader built on [viper](https://github.com/spf13/viper) and [pflag](https://github.com/spf13/pflag) | [examples/config](examples/config) |
 
 The `config` module packages the conventions used by the zerohttp starter and
 examples: the application name drives the environment prefix and config file
