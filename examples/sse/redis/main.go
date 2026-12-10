@@ -27,6 +27,10 @@ func main() {
 	})
 	defer func() { _ = broadcaster.Close() }()
 
+	replayer := redissses.NewReplayer(client, redissses.ReplayerConfig{
+		StreamKey: "example:sse:news",
+	})
+
 	// WriteTimeout must stay zero for long-lived SSE connections.
 	server := &http.Server{
 		Addr:         addr,
@@ -53,7 +57,8 @@ func main() {
 	}))
 
 	app.GET("/events", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
-		stream, err := sse.New(w, r)
+		// Replays events after Last-Event-ID before returning the connection.
+		stream, err := sse.WithReplay(w, r, replayer)
 		if err != nil {
 			return err
 		}
@@ -76,10 +81,11 @@ func main() {
 			msg = "hello on " + addr
 		}
 
-		broadcaster.BroadcastTo(r.Context(), "news", sse.Event{
+		event := replayer.Store(sse.Event{
 			Name: "news",
 			Data: []byte(msg),
 		})
+		broadcaster.BroadcastTo(r.Context(), "news", event)
 
 		_, err := fmt.Fprintf(w, "sent to %d local subscribers\n", broadcaster.TopicCount("news"))
 		return err

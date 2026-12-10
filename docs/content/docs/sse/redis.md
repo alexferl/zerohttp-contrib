@@ -3,16 +3,22 @@ title: Redis
 weight: 1
 ---
 
-The Redis module under `sse/redis` implements `sse.Broadcaster` with Redis
-Pub/Sub. Local connections are served by an embedded `sse.Hub`; published
-events reach connections on other instances.
+The Redis module under `sse/redis` provides two building blocks:
+
+- `Broadcaster`, an `sse.Broadcaster` backed by Redis Pub/Sub for
+  cross-instance fan-out.
+- `Replayer`, an `sse.Replayer` backed by Redis Streams so a reconnecting
+  client can replay events after its `Last-Event-ID`.
+
+Redis Pub/Sub is lossy, so use both together when clients may reconnect: store
+the event before broadcasting it.
 
 ```shell
 go get github.com/alexferl/zerohttp-contrib/sse/redis
 go get github.com/redis/go-redis/v9
 ```
 
-## Usage
+## Broadcaster
 
 The package is named `sse`, so alias the import to distinguish it from the
 core package.
@@ -59,7 +65,7 @@ app.POST("/publish", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request)
 }))
 ```
 
-`Config` fields:
+`redissses.Config` fields:
 
 | Field | Default | Description |
 |---|---|---|
@@ -67,20 +73,69 @@ app.POST("/publish", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request)
 | `InstanceID` | random | Identifies this process in published messages. Messages from the same instance are skipped to avoid duplicate local delivery. |
 | `OnError` | nil | Called for asynchronous publish, decode, and subscription errors. It may be called from multiple goroutines. |
 
-## Behavior
-
-- `Broadcast` delivers to every local connection and publishes to the global
-  channel.
-- `BroadcastTo` delivers to local topic subscribers and publishes to the
-  topic's channel.
-- An instance subscribes to a topic's Redis channel only while it has local
-  subscribers for that topic. The subscription is released when the last local
-  subscriber unsubscribes or unregisters.
-- `Close` stops the subscriber goroutine and closes the PubSub connection. It
-  does not close the Redis client.
-
 `Broadcaster` embeds `*sse.Hub`, so `OnBroadcast`, `OnBroadcastTo`, and
-`WriteTimeout` are available for local delivery tuning.
+`WriteTimeout` are available for local delivery tuning. `Broadcast` delivers to
+every local connection and publishes to the global channel. `BroadcastTo`
+delivers to local topic subscribers and publishes to the topic's channel. An
+instance subscribes to a topic's Redis channel only while it has local
+subscribers for that topic.
+
+`Close` stops the subscriber goroutine and closes the PubSub connection. It
+does not close the Redis client.
+
+## Replayer
+
+```go
+replayer := redissses.NewReplayer(client, redissses.ReplayerConfig{
+    StreamKey: "myapp:sse:news",
+    MaxLen:    1000,
+})
+
+app.GET("/events", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
+    // Replays events after Last-Event-ID before returning the connection.
+    stream, err := sse.WithReplay(w, r, replayer)
+    if err != nil {
+        return err
+    }
+    defer func() { _ = stream.Close() }()
+
+    broadcaster.Register(r.Context(), stream)
+    defer broadcaster.Unregister(r.Context(), stream)
+
+    broadcaster.Subscribe(r.Context(), stream, "news")
+    defer broadcaster.Unsubscribe(r.Context(), stream, "news")
+
+    <-r.Context().Done()
+    return nil
+}))
+
+app.POST("/publish", zh.HandlerFunc(func(w http.ResponseWriter, r *http.Request) error {
+    event := replayer.Store(sse.Event{
+        Name: "news",
+        Data: []byte(r.URL.Query().Get("msg")),
+    })
+    broadcaster.BroadcastTo(r.Context(), "news", event)
+    return nil
+}))
+```
+
+`redissses.ReplayerConfig` fields:
+
+| Field | Default | Description |
+|---|---|---|
+| `StreamKey` | `sse:events` | Redis Stream that holds events. |
+| `MaxLen` | `1000` | Approximate stream length cap. Zero uses the default. |
+| `OnError` | nil | Called when `Store` cannot persist an event. `Replay` returns its errors directly. |
+
+`Store` writes with `XADD` and returns the event with the Redis Stream ID as
+`sse.Event.ID`. `Replay` reads with `XRANGE` and sends events in stream order.
+`Store` cannot return an error because the core `sse.Replayer` interface does
+not allow one; persistence failures are reported through `OnError`, and the
+event is returned unchanged.
+
+The replayer does not record a topic in the stream. Use a separate
+`StreamKey` per topic when replaying topic-scoped connections, or store only
+events for one logical stream.
 
 ## Reference
 

@@ -41,7 +41,7 @@
 //
 // # SSE
 //
-//   - sse/redis - Redis Pub/Sub broadcaster for cross-instance SSE
+//   - sse/redis - Redis Pub/Sub broadcaster and Streams replayer for SSE
 //
 // # Storage
 //

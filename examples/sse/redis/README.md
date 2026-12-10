@@ -38,3 +38,10 @@ curl -X POST 'localhost:8081/broadcast?msg=everyone'
 An instance only subscribes to a topic's Redis channel while it has local
 subscribers, so `/events/all` connections do not create per-topic
 subscriptions.
+
+Published news events are stored in a Redis Stream. Reconnect with the last ID
+you received to replay missed events:
+
+```bash
+curl -N -H 'Last-Event-ID: <id-from-a-previous-event>' localhost:8080/events
+```

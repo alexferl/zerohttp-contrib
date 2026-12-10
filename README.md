@@ -81,7 +81,7 @@ also a deprecated compatibility shim.
 
 | Module | Description | Example |
 |---|---|---|
-| `sse/redis` | Redis Pub/Sub broadcaster for cross-instance SSE | [examples/sse/redis](examples/sse/redis) |
+| `sse/redis` | Redis Pub/Sub broadcaster and Streams replayer for SSE | [examples/sse/redis](examples/sse/redis) |
 
 ## Storage
 
