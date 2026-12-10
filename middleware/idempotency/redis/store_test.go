@@ -2,10 +2,12 @@ package idempotency
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/alexferl/zerohttp/middleware/idempotency"
+	"github.com/alexferl/zerohttp/storage"
 	"github.com/alexferl/zerohttp/zhtest"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"
@@ -123,20 +125,23 @@ func TestStore_Lock(t *testing.T) {
 	store := New(client, Config{KeyPrefix: "idemp"})
 	ctx := context.Background()
 
-	// First lock should succeed
-	acquired, err := store.Lock(ctx, "resource1")
+	// First lock should succeed and return a lease token
+	token1, acquired, err := store.Lock(ctx, "resource1")
 	zhtest.AssertNoError(t, err)
 	zhtest.AssertTrue(t, acquired)
+	zhtest.AssertNotEqual(t, storage.LockToken(""), token1)
 
-	// Second lock should fail (already locked)
-	acquired, err = store.Lock(ctx, "resource1")
+	// Second lock should fail (already locked) and return no token
+	token2, acquired, err := store.Lock(ctx, "resource1")
 	zhtest.AssertNoError(t, err)
 	zhtest.AssertFalse(t, acquired)
+	zhtest.AssertEqual(t, storage.LockToken(""), token2)
 
 	// Different resource should succeed
-	acquired, err = store.Lock(ctx, "resource2")
+	token3, acquired, err := store.Lock(ctx, "resource2")
 	zhtest.AssertNoError(t, err)
 	zhtest.AssertTrue(t, acquired)
+	zhtest.AssertNotEqual(t, storage.LockToken(""), token3)
 }
 
 func TestStore_Unlock(t *testing.T) {
@@ -147,16 +152,76 @@ func TestStore_Unlock(t *testing.T) {
 	ctx := context.Background()
 
 	// Acquire lock
-	acquired, err := store.Lock(ctx, "resource")
+	token, acquired, err := store.Lock(ctx, "resource")
 	zhtest.AssertNoError(t, err)
 	zhtest.AssertTrue(t, acquired)
 
-	// Unlock
-	err = store.Unlock(ctx, "resource")
+	// Unlock with the matching token
+	err = store.Unlock(ctx, "resource", token)
 	zhtest.AssertNoError(t, err)
 
 	// Should be able to lock again
-	acquired, err = store.Lock(ctx, "resource")
+	_, acquired, err = store.Lock(ctx, "resource")
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertTrue(t, acquired)
+}
+
+func TestStore_UnlockStaleToken(t *testing.T) {
+	mr, client := setupTestRedis(t)
+	defer mr.Close()
+
+	store := New(client, Config{KeyPrefix: "idemp", LockTTL: time.Minute})
+	ctx := context.Background()
+
+	token, acquired, err := store.Lock(ctx, "resource")
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertTrue(t, acquired)
+
+	err = store.Unlock(ctx, "resource", "not-the-holder")
+	zhtest.AssertErrorIs(t, err, storage.ErrLockNotHeld)
+
+	// The original lease is still held.
+	_, acquired, err = store.Lock(ctx, "resource")
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertFalse(t, acquired)
+
+	err = store.Unlock(ctx, "resource", token)
+	zhtest.AssertNoError(t, err)
+}
+
+func TestStore_ExpiredLeaseCannotBeReleasedByOldHolder(t *testing.T) {
+	mr, client := setupTestRedis(t)
+	defer mr.Close()
+
+	store := New(client, Config{KeyPrefix: "idemp", LockTTL: time.Minute})
+	ctx := context.Background()
+
+	staleToken, acquired, err := store.Lock(ctx, "resource")
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertTrue(t, acquired)
+
+	// Simulate the lease expiring while the original holder still runs.
+	mr.FastForward(2 * time.Minute)
+
+	freshToken, acquired, err := store.Lock(ctx, "resource")
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertTrue(t, acquired)
+	zhtest.AssertNotEqual(t, staleToken, freshToken)
+
+	// The old holder must not be able to release the new lease.
+	err = store.Unlock(ctx, "resource", staleToken)
+	zhtest.AssertErrorIs(t, err, storage.ErrLockNotHeld)
+
+	// The new lease is still held.
+	_, acquired, err = store.Lock(ctx, "resource")
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertFalse(t, acquired)
+
+	// Only the current holder can release it.
+	err = store.Unlock(ctx, "resource", freshToken)
+	zhtest.AssertNoError(t, err)
+
+	_, acquired, err = store.Lock(ctx, "resource")
 	zhtest.AssertNoError(t, err)
 	zhtest.AssertTrue(t, acquired)
 }
@@ -170,12 +235,12 @@ func TestStore_LockTTL(t *testing.T) {
 	ctx := context.Background()
 
 	// Acquire lock
-	acquired, err := store.Lock(ctx, "resource")
+	_, acquired, err := store.Lock(ctx, "resource")
 	zhtest.AssertNoError(t, err)
 	zhtest.AssertTrue(t, acquired)
 
 	// Should not be able to lock (still held)
-	acquired, err = store.Lock(ctx, "resource")
+	_, acquired, err = store.Lock(ctx, "resource")
 	zhtest.AssertNoError(t, err)
 	zhtest.AssertFalse(t, acquired)
 
@@ -183,7 +248,7 @@ func TestStore_LockTTL(t *testing.T) {
 	mr.FastForward(2 * time.Minute)
 
 	// Should be able to acquire lock now
-	acquired, err = store.Lock(ctx, "resource")
+	_, acquired, err = store.Lock(ctx, "resource")
 	zhtest.AssertNoError(t, err)
 	zhtest.AssertTrue(t, acquired)
 }
@@ -252,25 +317,48 @@ func TestStore_ConcurrentLocks(t *testing.T) {
 	store := New(client, Config{KeyPrefix: "idemp"})
 	ctx := context.Background()
 
-	// First goroutine acquires lock
-	acquired1, err := store.Lock(ctx, "concurrent")
+	// First caller acquires the lease.
+	holderToken, acquired, err := store.Lock(ctx, "concurrent")
 	zhtest.AssertNoError(t, err)
-	zhtest.AssertTrue(t, acquired1)
+	zhtest.AssertTrue(t, acquired)
 
-	// Multiple concurrent lock attempts should all fail
-	for i := 0; i < 5; i++ {
-		acquired, err := store.Lock(ctx, "concurrent")
-		zhtest.AssertNoError(t, err)
-		zhtest.AssertFalse(t, acquired)
+	// Concurrent lock attempts must all fail and receive no token.
+	type result struct {
+		token    storage.LockToken
+		acquired bool
+		err      error
+	}
+	const contenders = 10
+	start := make(chan struct{})
+	results := make(chan result, contenders)
+	var wg sync.WaitGroup
+	for range contenders {
+		wg.Go(func() {
+			<-start
+			token, acquired, err := store.Lock(ctx, "concurrent")
+			results <- result{token: token, acquired: acquired, err: err}
+		})
+	}
+	close(start)
+	wg.Wait()
+	close(results)
+	for res := range results {
+		zhtest.AssertNoError(t, res.err)
+		zhtest.AssertFalse(t, res.acquired)
+		zhtest.AssertEqual(t, storage.LockToken(""), res.token)
 	}
 
-	// After unlock, one should succeed
-	err = store.Unlock(ctx, "concurrent")
+	// Only the current holder can release the lease.
+	err = store.Unlock(ctx, "concurrent", "not-the-holder")
+	zhtest.AssertErrorIs(t, err, storage.ErrLockNotHeld)
+
+	err = store.Unlock(ctx, "concurrent", holderToken)
 	zhtest.AssertNoError(t, err)
 
-	acquired2, err := store.Lock(ctx, "concurrent")
+	// After unlock, one caller should succeed.
+	_, acquired, err = store.Lock(ctx, "concurrent")
 	zhtest.AssertNoError(t, err)
-	zhtest.AssertTrue(t, acquired2)
+	zhtest.AssertTrue(t, acquired)
 }
 
 func TestStore_Close(t *testing.T) {

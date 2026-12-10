@@ -3,7 +3,7 @@ module github.com/alexferl/zerohttp-contrib/middleware/idempotency/redis
 go 1.27.0
 
 require (
-	github.com/alexferl/zerohttp v1.7.0
+	github.com/alexferl/zerohttp v1.9.2-0.20261210205359-7cf488d061ad
 	github.com/alicebob/miniredis/v2 v2.37.0
 	github.com/redis/go-redis/v9 v9.24.1
 )

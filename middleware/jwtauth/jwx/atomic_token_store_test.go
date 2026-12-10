@@ -19,7 +19,7 @@ type atomicTestStorage struct {
 	mu           sync.Mutex
 	data         map[string][]byte
 	ttls         map[string]time.Duration
-	locks        map[string]bool
+	locks        map[string]storage.LockToken
 	lockErr      error
 	getErr       error
 	setErr       error
@@ -33,7 +33,7 @@ func newAtomicTestStorage() *atomicTestStorage {
 	return &atomicTestStorage{
 		data:  make(map[string][]byte),
 		ttls:  make(map[string]time.Duration),
-		locks: make(map[string]bool),
+		locks: make(map[string]storage.LockToken),
 	}
 }
 
@@ -89,29 +89,33 @@ func (m *atomicTestStorage) Close() error {
 	return nil
 }
 
-func (m *atomicTestStorage) Lock(ctx context.Context, key string, _ time.Duration) (bool, error) {
+func (m *atomicTestStorage) Lock(ctx context.Context, key string, _ time.Duration) (storage.LockToken, bool, error) {
 	if err := ctx.Err(); err != nil {
-		return false, err
+		return "", false, err
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.lockErr != nil {
-		return false, m.lockErr
+		return "", false, m.lockErr
 	}
-	if m.locks[key] {
-		return false, nil
+	if _, exists := m.locks[key]; exists {
+		return "", false, nil
 	}
-	m.locks[key] = true
-	return true, nil
+	token := storage.LockToken("lock-" + key)
+	m.locks[key] = token
+	return token, true, nil
 }
 
-func (m *atomicTestStorage) Unlock(ctx context.Context, key string) error {
+func (m *atomicTestStorage) Unlock(ctx context.Context, key string, token storage.LockToken) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.unlockCalled = true
 	m.unlockCtxErr = ctx.Err()
 	if m.unlockCtxErr != nil {
 		return m.unlockCtxErr
+	}
+	if m.locks[key] != token {
+		return storage.ErrLockNotHeld
 	}
 	delete(m.locks, key)
 	return nil
@@ -516,7 +520,7 @@ func TestAtomicTokenStore_ConsumeExpiredOperationDoesNotUnlock(t *testing.T) {
 
 	lockKey := store.adapter.sessionKey("session-id") + ":consume-lock"
 	backend.mu.Lock()
-	held := backend.locks[lockKey]
+	_, held := backend.locks[lockKey]
 	unlockCalled := backend.unlockCalled
 	backend.mu.Unlock()
 	zhtest.AssertTrue(t, held)
@@ -541,14 +545,14 @@ func TestAtomicTokenStore_ConsumeLockInProgress(t *testing.T) {
 	}
 
 	lockKey := store.adapter.sessionKey("session-id") + ":consume-lock"
-	backend.locks[lockKey] = true
+	backend.locks[lockKey] = storage.LockToken("held-by-another-caller")
 
 	consumed, err := store.Consume(context.Background(), claims)
 	zhtest.AssertFalse(t, consumed)
 	zhtest.AssertTrue(t, errors.Is(err, jwtauth.ErrConsumeInProgress))
 
 	backend.mu.Lock()
-	held := backend.locks[lockKey]
+	_, held := backend.locks[lockKey]
 	backend.mu.Unlock()
 	zhtest.AssertTrue(t, held)
 }

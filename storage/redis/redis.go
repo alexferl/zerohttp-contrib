@@ -2,12 +2,25 @@ package storage
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/alexferl/zerohttp/storage"
 	"github.com/redis/go-redis/v9"
 )
+
+// releaseLockScript deletes a lock key only when it still holds the caller's
+// token. It makes Unlock a compare-and-delete, so a lease that expired while
+// its holder was running cannot release a lock now owned by another caller.
+const releaseLockScript = `
+if redis.call("GET", KEYS[1]) == ARGV[1] then
+    return redis.call("DEL", KEYS[1])
+end
+return 0
+`
 
 // Client is the minimal interface for Redis operations used by Storage.
 // This interface accepts:
@@ -20,8 +33,18 @@ type Client interface {
 	Set(ctx context.Context, key string, value any, expiration time.Duration) *redis.StatusCmd
 	SetArgs(ctx context.Context, key string, value any, a redis.SetArgs) *redis.StatusCmd
 	Del(ctx context.Context, keys ...string) *redis.IntCmd
+	Eval(ctx context.Context, script string, keys []string, args ...any) *redis.Cmd
 	TTL(ctx context.Context, key string) *redis.DurationCmd
 	Close() error
+}
+
+// newLockToken returns an opaque token that identifies a lock lease.
+func newLockToken() (storage.LockToken, error) {
+	var buf [16]byte
+	if _, err := rand.Read(buf[:]); err != nil {
+		return "", fmt.Errorf("generate lock token: %w", err)
+	}
+	return storage.LockToken(hex.EncodeToString(buf[:])), nil
 }
 
 // Storage implements storage.Storage using Redis as the backend.
@@ -108,42 +131,50 @@ func (s *Storage) Delete(ctx context.Context, key string) error {
 	return s.client.Del(ctx, s.makeKey(key)).Err()
 }
 
-// Lock acquires an exclusive lock for the given key using Redis SET NX.
-// Returns true if the lock was acquired, false if already locked.
+// Lock acquires an exclusive lease for the given key using Redis SET NX. It
+// stores a unique token as the lock value and returns that token to the caller.
 // A non-positive ttl uses the configured LockTTL (default 30 seconds).
 // This implements the storage.Locker interface.
-func (s *Storage) Lock(ctx context.Context, key string, ttl time.Duration) (bool, error) {
+func (s *Storage) Lock(ctx context.Context, key string, ttl time.Duration) (storage.LockToken, bool, error) {
 	if ttl <= 0 {
 		ttl = s.lockTTL
 	}
+
+	token, err := newLockToken()
+	if err != nil {
+		return "", false, err
+	}
+
 	lockKey := s.makeLockKey(key)
-	cmd := s.client.SetArgs(ctx, lockKey, "1", redis.SetArgs{
+	_, err = s.client.SetArgs(ctx, lockKey, string(token), redis.SetArgs{
 		Mode: "NX",
 		TTL:  ttl,
-	})
-	_, err := cmd.Result()
+	}).Result()
 	if errors.Is(err, redis.Nil) {
 		// Key already exists - lock not acquired
-		return false, nil
+		return "", false, nil
 	}
 	if err != nil {
-		return false, err
+		return "", false, err
 	}
 	// Lock acquired
-	return true, nil
+	return token, true, nil
 }
 
-// Unlock releases the lock for the given key.
-// Returns an error if the unlock operation fails.
-//
-// Note: zerohttp's storage.Locker interface does not pass the lock token to
-// Unlock, so ownership cannot be verified here. Callers must use a key that is
-// unique to the lock holder (for example an idempotency key) and must not rely
-// on Unlock after the TTL may have expired.
+// Unlock releases the lease for the given key only if token matches the value
+// stored by Lock. It returns storage.ErrLockNotHeld when the token is stale,
+// for example after the TTL expired and another caller acquired the lock.
 // This implements the storage.Locker interface.
-func (s *Storage) Unlock(ctx context.Context, key string) error {
+func (s *Storage) Unlock(ctx context.Context, key string, token storage.LockToken) error {
 	lockKey := s.makeLockKey(key)
-	return s.client.Del(ctx, lockKey).Err()
+	released, err := s.client.Eval(ctx, releaseLockScript, []string{lockKey}, string(token)).Int64()
+	if err != nil {
+		return err
+	}
+	if released == 0 {
+		return storage.ErrLockNotHeld
+	}
+	return nil
 }
 
 // TTL returns the remaining time-to-live for a key.

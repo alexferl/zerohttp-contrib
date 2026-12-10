@@ -41,8 +41,11 @@ storage := redisstorage.New(client, redisstorage.Config{
 `redisstorage.Storage` implements:
 
 - `storage.Storage`: `Get`, `Set`, `Delete`, `Close`.
-- `storage.Locker`: `Lock`, `Unlock`, using a token so an expired lock held by
-  another process is not released by mistake.
+- `storage.Locker`: `Lock`, `Unlock`. `Lock` stores a random token with the
+  lock and returns it. `Unlock` releases the lock only when the caller presents
+  that token, using a Lua compare-and-delete. A stale token, for example after
+  the TTL expired and another process acquired the lock, leaves the new lock in
+  place and returns `storage.ErrLockNotHeld`.
 - `storage.Inspector`: `TTL`.
 
 ## When to use it

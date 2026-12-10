@@ -3,11 +3,13 @@ package storage
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/alexferl/zerohttp/storage"
 	"github.com/alexferl/zerohttp/zhtest"
+	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -17,6 +19,7 @@ type mockRedisClient struct {
 	setFunc     func(ctx context.Context, key string, value any, expiration time.Duration) *redis.StatusCmd
 	setArgsFunc func(ctx context.Context, key string, value any, args redis.SetArgs) *redis.StatusCmd
 	delFunc     func(ctx context.Context, keys ...string) *redis.IntCmd
+	evalFunc    func(ctx context.Context, script string, keys []string, args ...any) *redis.Cmd
 	ttlFunc     func(ctx context.Context, key string) *redis.DurationCmd
 	closeFunc   func() error
 }
@@ -47,6 +50,13 @@ func (m *mockRedisClient) Del(ctx context.Context, keys ...string) *redis.IntCmd
 		return m.delFunc(ctx, keys...)
 	}
 	return redis.NewIntCmd(context.Background(), "DEL", keys)
+}
+
+func (m *mockRedisClient) Eval(ctx context.Context, script string, keys []string, args ...any) *redis.Cmd {
+	if m.evalFunc != nil {
+		return m.evalFunc(ctx, script, keys, args...)
+	}
+	return redis.NewCmd(context.Background(), "EVAL", script, keys, args)
 }
 
 func (m *mockRedisClient) TTL(ctx context.Context, key string) *redis.DurationCmd {
@@ -261,11 +271,13 @@ func TestStorage_Delete(t *testing.T) {
 func TestStorage_Lock(t *testing.T) {
 	ctx := context.Background()
 
-	t.Run("lock acquired", func(t *testing.T) {
+	t.Run("lock acquired returns a token", func(t *testing.T) {
 		var capturedTTL time.Duration
+		var capturedValue any
 		client := &mockRedisClient{
 			setArgsFunc: func(ctx context.Context, key string, value any, args redis.SetArgs) *redis.StatusCmd {
 				capturedTTL = args.TTL
+				capturedValue = value
 				cmd := redis.NewStatusCmd(ctx, "SET", key, value)
 				cmd.SetVal("OK")
 				return cmd
@@ -273,9 +285,11 @@ func TestStorage_Lock(t *testing.T) {
 		}
 		s := New(client)
 
-		acquired, err := s.Lock(ctx, "mykey", 30*time.Second)
+		token, acquired, err := s.Lock(ctx, "mykey", 30*time.Second)
 		zhtest.AssertNoError(t, err)
 		zhtest.AssertTrue(t, acquired)
+		zhtest.AssertNotEqual(t, storage.LockToken(""), token)
+		zhtest.AssertEqual(t, string(token), capturedValue)
 		zhtest.AssertEqual(t, 30*time.Second, capturedTTL)
 	})
 
@@ -289,13 +303,13 @@ func TestStorage_Lock(t *testing.T) {
 		}
 		s := New(client, Config{LockTTL: 5 * time.Minute})
 
-		acquired, err := s.Lock(ctx, "mykey", 0)
+		_, acquired, err := s.Lock(ctx, "mykey", 0)
 		zhtest.AssertNoError(t, err)
 		zhtest.AssertTrue(t, acquired)
 		zhtest.AssertEqual(t, 5*time.Minute, capturedTTL)
 	})
 
-	t.Run("lock not acquired", func(t *testing.T) {
+	t.Run("lock not acquired returns no token", func(t *testing.T) {
 		client := &mockRedisClient{
 			setArgsFunc: func(ctx context.Context, key string, value any, args redis.SetArgs) *redis.StatusCmd {
 				cmd := redis.NewStatusCmd(ctx, "SET", key, value)
@@ -305,9 +319,10 @@ func TestStorage_Lock(t *testing.T) {
 		}
 		s := New(client)
 
-		acquired, err := s.Lock(ctx, "mykey", 30*time.Second)
+		token, acquired, err := s.Lock(ctx, "mykey", 30*time.Second)
 		zhtest.AssertNoError(t, err)
 		zhtest.AssertFalse(t, acquired)
+		zhtest.AssertEqual(t, storage.LockToken(""), token)
 	})
 
 	t.Run("with prefix", func(t *testing.T) {
@@ -320,7 +335,7 @@ func TestStorage_Lock(t *testing.T) {
 		}
 		s := New(client, Config{KeyPrefix: "myapp:"})
 
-		_, _ = s.Lock(ctx, "mykey", 30*time.Second)
+		_, _, _ = s.Lock(ctx, "mykey", 30*time.Second)
 		zhtest.AssertEqual(t, "myapp:mykey:lock", capturedKey)
 	})
 }
@@ -330,32 +345,153 @@ func TestStorage_Unlock(t *testing.T) {
 
 	t.Run("successful unlock", func(t *testing.T) {
 		client := &mockRedisClient{
-			delFunc: func(ctx context.Context, keys ...string) *redis.IntCmd {
-				cmd := redis.NewIntCmd(ctx, "DEL", keys)
-				cmd.SetVal(1)
+			evalFunc: func(ctx context.Context, script string, keys []string, args ...any) *redis.Cmd {
+				cmd := redis.NewCmd(ctx, "EVAL", script, keys, args)
+				cmd.SetVal(int64(1))
 				return cmd
 			},
 		}
 		s := New(client)
 
-		err := s.Unlock(ctx, "mykey")
+		err := s.Unlock(ctx, "mykey", "token")
 		zhtest.AssertNoError(t, err)
 	})
 
-	t.Run("with prefix", func(t *testing.T) {
-		var capturedKeys []string
+	t.Run("stale token returns ErrLockNotHeld", func(t *testing.T) {
 		client := &mockRedisClient{
-			delFunc: func(ctx context.Context, keys ...string) *redis.IntCmd {
+			evalFunc: func(ctx context.Context, script string, keys []string, args ...any) *redis.Cmd {
+				cmd := redis.NewCmd(ctx, "EVAL", script, keys, args)
+				cmd.SetVal(int64(0))
+				return cmd
+			},
+		}
+		s := New(client)
+
+		err := s.Unlock(ctx, "mykey", "stale-token")
+		zhtest.AssertErrorIs(t, err, storage.ErrLockNotHeld)
+	})
+
+	t.Run("redis error", func(t *testing.T) {
+		client := &mockRedisClient{
+			evalFunc: func(ctx context.Context, script string, keys []string, args ...any) *redis.Cmd {
+				cmd := redis.NewCmd(ctx, "EVAL", script, keys, args)
+				cmd.SetErr(errors.New("connection refused"))
+				return cmd
+			},
+		}
+		s := New(client)
+
+		err := s.Unlock(ctx, "mykey", "token")
+		zhtest.AssertError(t, err)
+	})
+
+	t.Run("with prefix and token", func(t *testing.T) {
+		var capturedKeys []string
+		var capturedArgs []any
+		client := &mockRedisClient{
+			evalFunc: func(ctx context.Context, script string, keys []string, args ...any) *redis.Cmd {
 				capturedKeys = keys
-				return redis.NewIntCmd(ctx, "DEL", keys)
+				capturedArgs = args
+				return redis.NewCmd(ctx, "EVAL", script, keys, args)
 			},
 		}
 		s := New(client, Config{KeyPrefix: "myapp:"})
 
-		_ = s.Unlock(ctx, "mykey")
+		_ = s.Unlock(ctx, "mykey", "token-123")
 		zhtest.AssertLen(t, capturedKeys, 1)
 		zhtest.AssertEqual(t, "myapp:mykey:lock", capturedKeys[0])
+		zhtest.AssertLen(t, capturedArgs, 1)
+		zhtest.AssertEqual(t, "token-123", capturedArgs[0])
 	})
+}
+
+func TestStorage_ExpiredLeaseCannotBeReleasedByOldHolder(t *testing.T) {
+	mr := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	s := New(client, Config{KeyPrefix: "app:", LockTTL: time.Minute})
+	ctx := context.Background()
+
+	staleToken, acquired, err := s.Lock(ctx, "resource", time.Minute)
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertTrue(t, acquired)
+
+	// Simulate the lease expiring while the original holder still runs.
+	mr.FastForward(2 * time.Minute)
+
+	freshToken, acquired, err := s.Lock(ctx, "resource", time.Minute)
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertTrue(t, acquired)
+	zhtest.AssertNotEqual(t, staleToken, freshToken)
+
+	// The old holder must not be able to release the new lease.
+	err = s.Unlock(ctx, "resource", staleToken)
+	zhtest.AssertErrorIs(t, err, storage.ErrLockNotHeld)
+
+	// The new lease is still held.
+	_, acquired, err = s.Lock(ctx, "resource", time.Minute)
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertFalse(t, acquired)
+
+	// Only the current holder can release it.
+	err = s.Unlock(ctx, "resource", freshToken)
+	zhtest.AssertNoError(t, err)
+
+	_, acquired, err = s.Lock(ctx, "resource", time.Minute)
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertTrue(t, acquired)
+}
+
+func TestStorage_ConcurrentLocks(t *testing.T) {
+	mr := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	s := New(client, Config{KeyPrefix: "app:", LockTTL: time.Minute})
+	ctx := context.Background()
+
+	type result struct {
+		token storage.LockToken
+		err   error
+	}
+
+	const contenders = 10
+	start := make(chan struct{})
+	results := make(chan result, contenders)
+	var wg sync.WaitGroup
+	for range contenders {
+		wg.Go(func() {
+			<-start
+			token, acquired, err := s.Lock(ctx, "resource", time.Minute)
+			if err != nil {
+				results <- result{err: err}
+				return
+			}
+			if !acquired {
+				token = ""
+			}
+			results <- result{token: token}
+		})
+	}
+	close(start)
+	wg.Wait()
+	close(results)
+
+	var holder storage.LockToken
+	acquiredCount := 0
+	for res := range results {
+		zhtest.AssertNoError(t, res.err)
+		if res.token != "" {
+			acquiredCount++
+			holder = res.token
+		}
+	}
+	zhtest.AssertEqual(t, 1, acquiredCount)
+
+	// A fabricated token cannot release the holder's lease.
+	err := s.Unlock(ctx, "resource", "not-the-holder")
+	zhtest.AssertErrorIs(t, err, storage.ErrLockNotHeld)
+
+	// The holder can release it.
+	err = s.Unlock(ctx, "resource", holder)
+	zhtest.AssertNoError(t, err)
 }
 
 func TestStorage_TTL(t *testing.T) {
