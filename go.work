@@ -24,12 +24,16 @@ use (
 	./extensions/websocket
 	./extensions/webtransport
 	./middleware/cache
+	./middleware/cache/redis
 	./middleware/compress
 	./middleware/idempotency
+	./middleware/idempotency/redis
 	./middleware/jwtauth
 	./middleware/ratelimit
+	./middleware/ratelimit/redis
 	./middleware/tracer
 	./storage
+	./storage/redis
 )
 
 replace github.com/alexferl/zerohttp => ../zerohttp
