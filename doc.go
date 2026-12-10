@@ -30,7 +30,8 @@
 // # Middleware
 //
 //   - middleware/cache/redis - Redis store for response caching
-//   - middleware/compress - Brotli/Zstd compression
+//   - middleware/compress/brotli - Brotli provider
+//   - middleware/compress/zstd - Zstd provider
 //   - middleware/idempotency/redis - Redis store for idempotency
 //   - middleware/jwtauth - JWT support via lestrrat-go/jwx
 //   - middleware/ratelimit/redis - Redis store for distributed rate limiting

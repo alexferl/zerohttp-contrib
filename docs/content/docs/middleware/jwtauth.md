@@ -10,7 +10,7 @@ revocation; the Redis storage module implements the required locking.
 
 ```shell
 go get github.com/alexferl/zerohttp-contrib/middleware/jwtauth
-go get github.com/alexferl/zerohttp-contrib/storage
+go get github.com/alexferl/zerohttp-contrib/storage/redis
 go get github.com/lestrrat-go/jwx/v3
 go get github.com/redis/go-redis/v9
 ```
@@ -20,7 +20,7 @@ go get github.com/redis/go-redis/v9
 ```go
 import (
     "github.com/alexferl/zerohttp-contrib/middleware/jwtauth"
-    zstorage "github.com/alexferl/zerohttp-contrib/storage"
+    redisstorage "github.com/alexferl/zerohttp-contrib/storage/redis"
     zjwtauth "github.com/alexferl/zerohttp/middleware/jwtauth"
     "github.com/lestrrat-go/jwx/v3/jwa"
     "github.com/lestrrat-go/jwx/v3/jwk"
@@ -32,7 +32,7 @@ keySet := jwk.NewSet()
 keySet.AddKey(key)
 
 client := redis.NewClient(&redis.Options{Addr: "localhost:6379"})
-storage := zstorage.NewRedisStorage(client, zstorage.RedisStorageConfig{
+storage := redisstorage.New(client, redisstorage.Config{
     KeyPrefix: "myapp:",
 })
 
@@ -74,4 +74,4 @@ those options.
 - [Example](https://github.com/alexferl/zerohttp-contrib/tree/master/examples/middleware/jwtauth)
 - [API reference](https://pkg.go.dev/github.com/alexferl/zerohttp-contrib/middleware/jwtauth)
 - [zerohttp JWT middleware](https://alexferl.github.io/zerohttp/docs/middleware/jwtauth/)
-- [Storage adapter](https://pkg.go.dev/github.com/alexferl/zerohttp-contrib/storage)
+- [Redis storage adapter](https://pkg.go.dev/github.com/alexferl/zerohttp-contrib/storage/redis)

@@ -63,7 +63,8 @@ Use JSON arrays and objects when an environment value contains commas.
 | Middleware               | Description                                                           | Example                                                            |
 |--------------------------|-----------------------------------------------------------------------|--------------------------------------------------------------------|
 | `middleware/cache/redis` | Redis store for response caching                                      | [examples/middleware/cache](examples/middleware/cache)             |
-| `middleware/compress`    | Brotli/Zstd compression                                               | [examples/middleware/compress](examples/middleware/compress)       |
+| `middleware/compress/brotli` | Brotli codec                                                      | [examples/middleware/compress](examples/middleware/compress)       |
+| `middleware/compress/zstd`   | Zstd codec                                                        | [examples/middleware/compress](examples/middleware/compress)       |
 | `middleware/idempotency/redis` | Redis store for idempotency                                     | [examples/middleware/idempotency](examples/middleware/idempotency) |
 | `middleware/jwtauth`     | JWT support via [lestrrat-go/jwx](https://github.com/lestrrat-go/jwx) | [examples/middleware/jwtauth](examples/middleware/jwtauth)         |
 | `middleware/ratelimit/redis`   | Redis store for distributed limits                              | [examples/middleware/ratelimit](examples/middleware/ratelimit)     |
@@ -71,8 +72,8 @@ Use JSON arrays and objects when an environment value contains commas.
 
 Backend modules live under the interface they implement, so additional
 backends can share the same parent path. The older `middleware/cache`,
-`middleware/idempotency`, and `middleware/ratelimit` modules remain available
-for compatibility.
+`middleware/compress`, `middleware/idempotency`, and `middleware/ratelimit`
+modules remain available for compatibility.
 
 ## Storage
 

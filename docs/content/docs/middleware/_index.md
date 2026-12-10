@@ -11,7 +11,8 @@ additional backends can share the same parent path.
 | Module | Core middleware | Purpose |
 |---|---|---|
 | [`cache/redis`](cache) | [Cache](https://alexferl.github.io/zerohttp/docs/middleware/cache/) | Shared response cache |
-| [`compress`](compress) | [Compression](https://alexferl.github.io/zerohttp/docs/middleware/compress/) | Brotli and Zstd codecs |
+| [`compress/brotli`](compress) | [Compression](https://alexferl.github.io/zerohttp/docs/middleware/compress/) | Brotli codec |
+| [`compress/zstd`](compress) | [Compression](https://alexferl.github.io/zerohttp/docs/middleware/compress/) | Zstd codec |
 | [`idempotency/redis`](idempotency) | [Idempotency](https://alexferl.github.io/zerohttp/docs/middleware/idempotency/) | Distributed idempotency records and locks |
 | [`jwtauth`](jwtauth) | [JWT Auth](https://alexferl.github.io/zerohttp/docs/middleware/jwtauth/) | JWT validation, signing, and revocation |
 | [`ratelimit/redis`](ratelimit) | [Rate limiting](https://alexferl.github.io/zerohttp/docs/middleware/ratelimit/) | Shared rate-limit counters |
@@ -19,5 +20,5 @@ additional backends can share the same parent path.
 
 Each store implements the interface from the corresponding zerohttp middleware,
 so configuration stays in the core middleware's `Config`. The older
-`middleware/cache`, `middleware/idempotency`, and `middleware/ratelimit` modules
-remain available for compatibility.
+`middleware/cache`, `middleware/compress`, `middleware/idempotency`, and
+`middleware/ratelimit` modules remain available for compatibility.
