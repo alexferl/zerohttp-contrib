@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -261,6 +262,131 @@ func TestUnregister_CleansTopicSubscriptions(t *testing.T) {
 	}
 	waitForSubscribers(t, mr, b.channel("one"), 0)
 	waitForSubscribers(t, mr, b.channel("two"), 0)
+}
+
+func TestConnectionCount(t *testing.T) {
+	mr := miniredis.RunT(t)
+	b := newTestBroadcaster(t, newTestRedisClient(t, mr.Addr()))
+
+	one, _ := newTestConnection(t)
+	two, _ := newTestConnection(t)
+	b.Register(context.Background(), one)
+	b.Register(context.Background(), two)
+
+	if got := b.ConnectionCount(); got != 2 {
+		t.Fatalf("ConnectionCount = %d, want 2", got)
+	}
+}
+
+func TestSubscribeEmptyTopicIsLocalOnly(t *testing.T) {
+	mr := miniredis.RunT(t)
+	b := newTestBroadcaster(t, newTestRedisClient(t, mr.Addr()))
+	conn, _ := newTestConnection(t)
+
+	b.Subscribe(context.Background(), conn, "")
+	if got := b.TopicCount(""); got != 1 {
+		t.Fatalf("local topic count = %d, want 1", got)
+	}
+	if len(b.connTopics) != 0 || len(b.topicSubs) != 0 {
+		t.Fatal("empty topic was tracked for Redis")
+	}
+
+	b.Unsubscribe(context.Background(), conn, "")
+	if got := b.TopicCount(""); got != 0 {
+		t.Fatalf("local topic count after unsubscribe = %d, want 0", got)
+	}
+}
+
+func TestSubscribeAfterCloseIsLocalOnly(t *testing.T) {
+	mr := miniredis.RunT(t)
+	b := New(newTestRedisClient(t, mr.Addr()))
+	if err := b.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	conn, _ := newTestConnection(t)
+	b.Subscribe(context.Background(), conn, "after")
+	if got := b.TopicCount("after"); got != 1 {
+		t.Fatalf("local topic count = %d, want 1", got)
+	}
+	if len(b.connTopics) != 0 || len(b.topicSubs) != 0 {
+		t.Fatal("subscription was tracked after Close")
+	}
+}
+
+func TestUnsubscribeUntrackedTopic(t *testing.T) {
+	mr := miniredis.RunT(t)
+	b := newTestBroadcaster(t, newTestRedisClient(t, mr.Addr()))
+	conn, _ := newTestConnection(t)
+	b.Subscribe(context.Background(), conn, "known")
+
+	b.Unsubscribe(context.Background(), conn, "other")
+
+	if got := b.TopicCount("known"); got != 1 {
+		t.Fatalf("local topic count = %d, want 1", got)
+	}
+	if got := b.topicSubs["known"]; got != 1 {
+		t.Fatalf("redis topic refcount = %d, want 1", got)
+	}
+}
+
+func TestReport(t *testing.T) {
+	b := &Broadcaster{}
+	b.report(nil)
+	b.report(errors.New("ignored"))
+
+	var got error
+	b.onError = func(err error) { got = err }
+	want := errors.New("reported")
+	b.report(want)
+	if got != want {
+		t.Fatalf("reported error = %v, want %v", got, want)
+	}
+}
+
+func TestRun_ExitsWhenSubscriptionCloses(t *testing.T) {
+	mr := miniredis.RunT(t)
+	b := New(newTestRedisClient(t, mr.Addr()))
+
+	if err := b.pubsub.Close(); err != nil {
+		t.Fatalf("PubSub.Close: %v", err)
+	}
+	select {
+	case <-b.done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("subscriber goroutine did not exit after PubSub close")
+	}
+	if err := b.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+}
+
+func TestSubscriptionErrorsAreReported(t *testing.T) {
+	mr := miniredis.RunT(t)
+	var errs atomic.Int32
+	b := New(newTestRedisClient(t, mr.Addr()), Config{
+		OnError: func(error) { errs.Add(1) },
+	})
+	t.Cleanup(func() { _ = b.Close() })
+
+	conn, _ := newTestConnection(t)
+	b.Register(context.Background(), conn)
+
+	// Closing the PubSub makes subsequent subscribe and unsubscribe calls
+	// fail, exercising the error-reporting branches.
+	if err := b.pubsub.Close(); err != nil {
+		t.Fatalf("PubSub.Close: %v", err)
+	}
+	<-b.done
+
+	b.Subscribe(context.Background(), conn, "x")
+	b.Unsubscribe(context.Background(), conn, "x")
+	b.Subscribe(context.Background(), conn, "y")
+	b.Unregister(context.Background(), conn)
+
+	waitFor(t, 2*time.Second, func() bool {
+		return errs.Load() >= 4
+	}, "subscription errors to be reported")
 }
 
 func TestClose_IsIdempotent(t *testing.T) {
