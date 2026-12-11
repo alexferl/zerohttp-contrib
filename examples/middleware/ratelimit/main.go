@@ -6,10 +6,10 @@ import (
 	"net/http"
 	"time"
 
-	zh "github.com/alexferl/zerohttp"
-	redisratelimit "github.com/alexferl/zerohttp-contrib/middleware/ratelimit/redis"
-	zratelimit "github.com/alexferl/zerohttp/middleware/ratelimit"
 	"github.com/redis/go-redis/v9"
+	redisratelimit "go.zerohttp.dev/contrib/middleware/ratelimit/redis/v2"
+	zh "go.zerohttp.dev/zerohttp/v2"
+	zratelimit "go.zerohttp.dev/zerohttp/v2/middleware/ratelimit"
 )
 
 func main() {

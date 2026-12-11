@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alexferl/zerohttp/middleware/jwtauth"
-	"github.com/alexferl/zerohttp/storage"
-	"github.com/alexferl/zerohttp/zhtest"
+	"go.zerohttp.dev/zerohttp/v2/middleware/jwtauth"
+	"go.zerohttp.dev/zerohttp/v2/storage"
+	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
 
 // atomicTestStorage is a thread-safe in-memory storage with Locker support.

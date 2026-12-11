@@ -5,9 +5,9 @@ import (
 	"log"
 	"net/http"
 
-	zh "github.com/alexferl/zerohttp"
-	zcws "github.com/alexferl/zerohttp-contrib/extensions/websocket"
 	"github.com/gorilla/websocket"
+	zcws "go.zerohttp.dev/contrib/extensions/websocket/v2"
+	zh "go.zerohttp.dev/zerohttp/v2"
 )
 
 func main() {

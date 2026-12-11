@@ -5,10 +5,10 @@ import (
 	"context"
 	"crypto/tls"
 
-	zautocert "github.com/alexferl/zerohttp/extensions/autocert"
-	zwebtransport "github.com/alexferl/zerohttp/extensions/webtransport"
 	"github.com/quic-go/quic-go/http3"
 	"github.com/quic-go/webtransport-go"
+	zautocert "go.zerohttp.dev/zerohttp/v2/extensions/autocert"
+	zwebtransport "go.zerohttp.dev/zerohttp/v2/extensions/webtransport"
 )
 
 var (

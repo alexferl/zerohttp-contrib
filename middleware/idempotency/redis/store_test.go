@@ -7,11 +7,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alexferl/zerohttp/middleware/idempotency"
-	"github.com/alexferl/zerohttp/storage"
-	"github.com/alexferl/zerohttp/zhtest"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"
+	"go.zerohttp.dev/zerohttp/v2/middleware/idempotency"
+	"go.zerohttp.dev/zerohttp/v2/storage"
+	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
 
 func setupTestRedis(t *testing.T) (*miniredis.Miniredis, Client) {

@@ -7,13 +7,13 @@ import (
 	"net/http"
 	"time"
 
-	zh "github.com/alexferl/zerohttp"
-	jwxjwtauth "github.com/alexferl/zerohttp-contrib/middleware/jwtauth/jwx"
-	redisstorage "github.com/alexferl/zerohttp-contrib/storage/redis"
-	zjwtauth "github.com/alexferl/zerohttp/middleware/jwtauth"
 	"github.com/lestrrat-go/jwx/v3/jwa"
 	"github.com/lestrrat-go/jwx/v3/jwk"
 	"github.com/redis/go-redis/v9"
+	jwxjwtauth "go.zerohttp.dev/contrib/middleware/jwtauth/jwx/v2"
+	redisstorage "go.zerohttp.dev/contrib/storage/redis/v2"
+	zh "go.zerohttp.dev/zerohttp/v2"
+	zjwtauth "go.zerohttp.dev/zerohttp/v2/middleware/jwtauth"
 )
 
 func main() {

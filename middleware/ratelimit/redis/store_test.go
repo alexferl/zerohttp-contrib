@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alexferl/zerohttp/middleware/ratelimit"
-	"github.com/alexferl/zerohttp/zhtest"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"
+	"go.zerohttp.dev/zerohttp/v2/middleware/ratelimit"
+	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
 
 // mockRedisClient implements a minimal redis.Client mock for testing

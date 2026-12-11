@@ -11,7 +11,7 @@
 //
 // Installation:
 //
-//	go get github.com/alexferl/zerohttp-contrib/extensions/websocket
+//	go get go.zerohttp.dev/contrib/extensions/websocket/v2
 //
 // See https://github.com/gorilla/websocket for more information.
 package websocket

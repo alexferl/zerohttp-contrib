@@ -3,8 +3,8 @@ package compress
 import (
 	"io"
 
-	"github.com/alexferl/zerohttp/middleware/compress"
 	"github.com/andybalholm/brotli"
+	"go.zerohttp.dev/zerohttp/v2/middleware/compress"
 )
 
 // Encoder implements the core compression middleware's Encoder interface for

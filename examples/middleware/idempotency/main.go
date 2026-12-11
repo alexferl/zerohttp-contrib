@@ -4,10 +4,10 @@ import (
 	"log"
 	"net/http"
 
-	zh "github.com/alexferl/zerohttp"
-	redisidempotency "github.com/alexferl/zerohttp-contrib/middleware/idempotency/redis"
-	zidempotency "github.com/alexferl/zerohttp/middleware/idempotency"
 	"github.com/redis/go-redis/v9"
+	redisidempotency "go.zerohttp.dev/contrib/middleware/idempotency/redis/v2"
+	zh "go.zerohttp.dev/zerohttp/v2"
+	zidempotency "go.zerohttp.dev/zerohttp/v2/middleware/idempotency"
 )
 
 func main() {

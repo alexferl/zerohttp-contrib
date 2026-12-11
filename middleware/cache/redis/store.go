@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/alexferl/zerohttp/middleware/cache"
 	"github.com/redis/go-redis/v9"
+	"go.zerohttp.dev/zerohttp/v2/middleware/cache"
 )
 
 // Client is the interface for Redis operations used by Store.

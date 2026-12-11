@@ -5,10 +5,10 @@ import (
 	"log"
 	"net/http"
 
-	zh "github.com/alexferl/zerohttp"
-	zcautocert "github.com/alexferl/zerohttp-contrib/extensions/autocert"
-	"github.com/alexferl/zerohttp-contrib/extensions/http3"
-	"github.com/alexferl/zerohttp/httpx"
+	zcautocert "go.zerohttp.dev/contrib/extensions/autocert/v2"
+	"go.zerohttp.dev/contrib/extensions/http3/v2"
+	zh "go.zerohttp.dev/zerohttp/v2"
+	"go.zerohttp.dev/zerohttp/v2/httpx"
 	"golang.org/x/crypto/acme/autocert"
 )
 

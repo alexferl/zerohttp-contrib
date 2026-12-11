@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alexferl/zerohttp/extensions/webtransport"
-	"github.com/alexferl/zerohttp/zhtest"
 	"github.com/quic-go/quic-go/http3"
+	"go.zerohttp.dev/zerohttp/v2/extensions/webtransport"
+	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
 
 // mockAutocertManager implements config.AutocertManager for testing

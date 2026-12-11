@@ -11,7 +11,7 @@
 //
 // Installation:
 //
-//	go get github.com/alexferl/zerohttp-contrib/extensions/webtransport
+//	go get go.zerohttp.dev/contrib/extensions/webtransport/v2
 //
 // See https://github.com/quic-go/webtransport-go for more information.
 package webtransport

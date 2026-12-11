@@ -8,8 +8,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	zratelimit "github.com/alexferl/zerohttp/middleware/ratelimit"
 	"github.com/redis/go-redis/v9"
+	zratelimit "go.zerohttp.dev/zerohttp/v2/middleware/ratelimit"
 )
 
 // Client is the interface for Redis operations used by Store.

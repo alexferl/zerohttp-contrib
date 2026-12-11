@@ -8,11 +8,11 @@ import (
 	"net/http"
 	"time"
 
-	zh "github.com/alexferl/zerohttp"
-	zcwt "github.com/alexferl/zerohttp-contrib/extensions/webtransport"
-	"github.com/alexferl/zerohttp/httpx"
 	"github.com/quic-go/quic-go/http3"
 	"github.com/quic-go/webtransport-go"
+	zcwt "go.zerohttp.dev/contrib/extensions/webtransport/v2"
+	zh "go.zerohttp.dev/zerohttp/v2"
+	"go.zerohttp.dev/zerohttp/v2/httpx"
 )
 
 func main() {

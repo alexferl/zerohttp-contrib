@@ -6,9 +6,9 @@ import (
 	"crypto/tls"
 	"net/http"
 
-	zautocert "github.com/alexferl/zerohttp/extensions/autocert"
-	zhttp3 "github.com/alexferl/zerohttp/extensions/http3"
 	"github.com/quic-go/quic-go/http3"
+	zautocert "go.zerohttp.dev/zerohttp/v2/extensions/autocert"
+	zhttp3 "go.zerohttp.dev/zerohttp/v2/extensions/http3"
 )
 
 var (

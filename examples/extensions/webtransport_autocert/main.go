@@ -8,11 +8,11 @@ import (
 	"net/http"
 	"time"
 
-	zh "github.com/alexferl/zerohttp"
-	zcautocert "github.com/alexferl/zerohttp-contrib/extensions/autocert"
-	zcwt "github.com/alexferl/zerohttp-contrib/extensions/webtransport"
 	"github.com/quic-go/quic-go/http3"
 	"github.com/quic-go/webtransport-go"
+	zcautocert "go.zerohttp.dev/contrib/extensions/autocert/v2"
+	zcwt "go.zerohttp.dev/contrib/extensions/webtransport/v2"
+	zh "go.zerohttp.dev/zerohttp/v2"
 	"golang.org/x/crypto/acme/autocert"
 )
 

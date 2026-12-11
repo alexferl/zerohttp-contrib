@@ -4,8 +4,8 @@ import (
 	"log"
 	"net/http"
 
-	zh "github.com/alexferl/zerohttp"
-	zcautocert "github.com/alexferl/zerohttp-contrib/extensions/autocert"
+	zcautocert "go.zerohttp.dev/contrib/extensions/autocert/v2"
+	zh "go.zerohttp.dev/zerohttp/v2"
 	"golang.org/x/crypto/acme/autocert"
 )
 

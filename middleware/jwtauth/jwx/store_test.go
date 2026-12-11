@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alexferl/zerohttp/storage"
-	"github.com/alexferl/zerohttp/zhtest"
+	"go.zerohttp.dev/zerohttp/v2/storage"
+	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
 
 // memoryStorage is a simple in-memory implementation of storage.Storage for testing.

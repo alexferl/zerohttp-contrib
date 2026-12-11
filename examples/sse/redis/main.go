@@ -7,11 +7,11 @@ import (
 	"os"
 	"time"
 
-	zh "github.com/alexferl/zerohttp"
-	redissse "github.com/alexferl/zerohttp-contrib/sse/redis"
-	"github.com/alexferl/zerohttp/metrics"
-	"github.com/alexferl/zerohttp/sse"
 	"github.com/redis/go-redis/v9"
+	redissse "go.zerohttp.dev/contrib/sse/redis/v2"
+	zh "go.zerohttp.dev/zerohttp/v2"
+	"go.zerohttp.dev/zerohttp/v2/metrics"
+	"go.zerohttp.dev/zerohttp/v2/sse"
 )
 
 func main() {

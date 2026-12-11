@@ -12,7 +12,7 @@ import (
 	"github.com/lestrrat-go/jwx/v3/jws"
 	"github.com/lestrrat-go/jwx/v3/jwt"
 
-	"github.com/alexferl/zerohttp/middleware/jwtauth"
+	"go.zerohttp.dev/zerohttp/v2/middleware/jwtauth"
 )
 
 var (
@@ -80,7 +80,7 @@ var (
 //
 // // Use with zerohttp
 //
-//	// import zjwtauth "github.com/alexferl/zerohttp/middleware/jwtauth"
+//	// import zjwtauth "go.zerohttp.dev/zerohttp/v2/middleware/jwtauth"
 //	jwtCfg := zjwtauth.Config{
 //	    Store: store,
 //	}

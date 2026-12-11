@@ -9,9 +9,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/alexferl/zerohttp/middleware/idempotency"
-	"github.com/alexferl/zerohttp/storage"
 	"github.com/redis/go-redis/v9"
+	"go.zerohttp.dev/zerohttp/v2/middleware/idempotency"
+	"go.zerohttp.dev/zerohttp/v2/storage"
 )
 
 // releaseLockScript deletes a lock key only when it still holds the caller's
