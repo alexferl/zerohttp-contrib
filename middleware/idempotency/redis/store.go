@@ -72,14 +72,6 @@ type Store struct {
 	lockTTL   time.Duration
 }
 
-// redisRecord is a JSON-serializable representation of idempotency.Record.
-type redisRecord struct {
-	StatusCode int       `json:"status_code"`
-	Headers    []string  `json:"headers"`
-	Body       []byte    `json:"body"`
-	CreatedAt  time.Time `json:"created_at"`
-}
-
 // New creates a new Redis-backed idempotency store.
 // This allows idempotency to work across multiple server instances.
 // The client can be *redis.Client, *redis.ClusterClient, redis.UniversalClient, or any type
@@ -132,30 +124,18 @@ func (s *Store) Get(ctx context.Context, key string) (idempotency.Record, bool, 
 		return idempotency.Record{}, false, err
 	}
 
-	var record redisRecord
+	var record idempotency.Record
 	if err := json.Unmarshal(data, &record); err != nil {
 		return idempotency.Record{}, false, fmt.Errorf("failed to unmarshal idempotency record: %w", err)
 	}
 
-	return idempotency.Record{
-		StatusCode: record.StatusCode,
-		Headers:    record.Headers,
-		Body:       record.Body,
-		CreatedAt:  record.CreatedAt,
-	}, true, nil
+	return record, true, nil
 }
 
 // Set stores a response in Redis with the given TTL.
 // Returns an error if the operation fails.
 func (s *Store) Set(ctx context.Context, key string, record idempotency.Record, ttl time.Duration) error {
-	redisRecord := redisRecord{
-		StatusCode: record.StatusCode,
-		Headers:    record.Headers,
-		Body:       record.Body,
-		CreatedAt:  record.CreatedAt,
-	}
-
-	data, err := json.Marshal(redisRecord)
+	data, err := json.Marshal(record)
 	if err != nil {
 		return fmt.Errorf("failed to marshal idempotency record: %w", err)
 	}

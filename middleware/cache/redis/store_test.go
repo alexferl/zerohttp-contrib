@@ -108,8 +108,9 @@ func TestStore_Get(t *testing.T) {
 	})
 
 	t.Run("cache hit", func(t *testing.T) {
-		// Valid JSON cache record
-		jsonData := `{"status_code":200,"headers":{"Content-Type":["application/json"]},"body":"eyJoZWxsbyI6IndvcmxkIn0=","etag":"\"abc123\"","last_modified":"2024-01-01T00:00:00Z","vary_headers":{"Accept":"application/json"},"stored_at":"2024-01-01T00:00:05Z"}`
+		// A record written by the core cache StorageAdapter uses the Record
+		// field names.
+		jsonData := `{"StatusCode":200,"Headers":{"Content-Type":["application/json"]},"Body":"eyJoZWxsbyI6IndvcmxkIn0=","ETag":"\"abc123\"","LastModified":"2024-01-01T00:00:00Z","VaryHeaders":{"Accept":"application/json"},"StoredAt":"2024-01-01T00:00:05Z"}`
 
 		mockClient := &mockRedisClient{
 			getFunc: func(ctx context.Context, key string) *redis.StringCmd {
@@ -195,7 +196,7 @@ func TestStore_Set(t *testing.T) {
 
 		data, ok := capturedValue.([]byte)
 		zhtest.AssertTrue(t, ok)
-		var persisted cacheRecord
+		var persisted cache.Record
 		zhtest.AssertNoError(t, json.Unmarshal(data, &persisted))
 		zhtest.AssertEqual(t, storedAt, persisted.StoredAt)
 	})
@@ -265,4 +266,50 @@ func TestStore_Close(t *testing.T) {
 
 		zhtest.AssertNoError(t, err)
 	})
+}
+
+func TestStore_CrossSchemaWithCoreCodec(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2024, 5, 1, 12, 0, 0, 0, time.UTC)
+	record := cache.Record{
+		StatusCode:   http.StatusCreated,
+		Headers:      map[string][]string{"Content-Type": {"text/plain"}},
+		Body:         []byte("hello"),
+		ETag:         `"etag"`,
+		LastModified: now.Add(-time.Hour),
+		VaryHeaders:  map[string]string{"Accept": "text/plain"},
+		StoredAt:     now,
+	}
+
+	// A record written by the core cache adapter must decode in the Redis
+	// store without losing any field.
+	coreBytes, err := cache.JSONCodec{}.Marshal(record)
+	zhtest.AssertNoError(t, err)
+
+	getClient := &mockRedisClient{
+		getFunc: func(ctx context.Context, key string) *redis.StringCmd {
+			return redis.NewStringResult(string(coreBytes), nil)
+		},
+	}
+	redisStore := New(getClient, Config{KeyPrefix: "cache"})
+	got, found, err := redisStore.Get(ctx, "cross-key")
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertTrue(t, found)
+	zhtest.AssertDeepEqual(t, record, got)
+
+	// A record written by the Redis store must decode in the core cache
+	// adapter without losing any field.
+	var captured []byte
+	setClient := &mockRedisClient{
+		setFunc: func(ctx context.Context, key string, value any, expiration time.Duration) *redis.StatusCmd {
+			captured = value.([]byte)
+			return redis.NewStatusCmd(ctx, "OK")
+		},
+	}
+	redisStore = New(setClient, Config{KeyPrefix: "cache"})
+	zhtest.AssertNoError(t, redisStore.Set(ctx, "cross-key", record, time.Minute))
+
+	var decoded cache.Record
+	zhtest.AssertNoError(t, cache.JSONCodec{}.Unmarshal(captured, &decoded))
+	zhtest.AssertDeepEqual(t, record, decoded)
 }

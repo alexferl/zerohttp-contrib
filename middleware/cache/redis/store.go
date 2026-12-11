@@ -42,17 +42,6 @@ type Store struct {
 	prefix string
 }
 
-// cacheRecord is a JSON-serializable representation of cache.Record.
-type cacheRecord struct {
-	StatusCode   int                 `json:"status_code"`
-	Headers      map[string][]string `json:"headers"`
-	Body         []byte              `json:"body"`
-	ETag         string              `json:"etag"`
-	LastModified time.Time           `json:"last_modified"`
-	VaryHeaders  map[string]string   `json:"vary_headers"`
-	StoredAt     time.Time           `json:"stored_at"`
-}
-
 // New creates a new Redis-backed cache store.
 // This allows caching to work across multiple server instances.
 // The client can be *redis.Client, *redis.ClusterClient, redis.UniversalClient, or any type
@@ -96,36 +85,18 @@ func (s *Store) Get(ctx context.Context, key string) (cache.Record, bool, error)
 		return cache.Record{}, false, err
 	}
 
-	var record cacheRecord
+	var record cache.Record
 	if err := json.Unmarshal(data, &record); err != nil {
 		return cache.Record{}, false, fmt.Errorf("failed to unmarshal cache record: %w", err)
 	}
 
-	return cache.Record{
-		StatusCode:   record.StatusCode,
-		Headers:      record.Headers,
-		Body:         record.Body,
-		ETag:         record.ETag,
-		LastModified: record.LastModified,
-		VaryHeaders:  record.VaryHeaders,
-		StoredAt:     record.StoredAt,
-	}, true, nil
+	return record, true, nil
 }
 
 // Set stores a response in Redis with the given TTL.
 // Returns an error if the operation fails.
 func (s *Store) Set(ctx context.Context, key string, record cache.Record, ttl time.Duration) error {
-	redisRecord := cacheRecord{
-		StatusCode:   record.StatusCode,
-		Headers:      record.Headers,
-		Body:         record.Body,
-		ETag:         record.ETag,
-		LastModified: record.LastModified,
-		VaryHeaders:  record.VaryHeaders,
-		StoredAt:     record.StoredAt,
-	}
-
-	data, err := json.Marshal(redisRecord)
+	data, err := json.Marshal(record)
 	if err != nil {
 		return fmt.Errorf("failed to marshal cache record: %w", err)
 	}

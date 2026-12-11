@@ -2,6 +2,7 @@ package idempotency
 
 import (
 	"context"
+	"net/http"
 	"sync"
 	"testing"
 	"time"
@@ -369,4 +370,39 @@ func TestStore_Close(t *testing.T) {
 
 	err := store.Close()
 	zhtest.AssertNoError(t, err)
+}
+
+func TestStore_CrossSchemaWithCoreCodec(t *testing.T) {
+	mr, client := setupTestRedis(t)
+	defer mr.Close()
+
+	store := New(client, Config{KeyPrefix: "idemp"})
+	ctx := context.Background()
+	record := idempotency.Record{
+		StatusCode: http.StatusCreated,
+		Headers:    []string{"Content-Type", "application/json"},
+		Body:       []byte(`{"ok":true}`),
+		CreatedAt:  time.Date(2024, 5, 1, 12, 0, 0, 0, time.UTC),
+	}
+
+	// A record written by the core idempotency adapter must decode in the
+	// Redis store without losing any field.
+	coreBytes, err := idempotency.JSONCodec{}.Marshal(record)
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertNoError(t, mr.Set("idemp:cross-key", string(coreBytes)))
+
+	got, found, err := store.Get(ctx, "cross-key")
+	zhtest.AssertNoError(t, err)
+	zhtest.AssertTrue(t, found)
+	zhtest.AssertDeepEqual(t, record, got)
+
+	// A record written by the Redis store must decode in the core
+	// idempotency adapter without losing any field.
+	zhtest.AssertNoError(t, store.Set(ctx, "cross-key-2", record, time.Minute))
+	raw, err := mr.Get("idemp:cross-key-2")
+	zhtest.AssertNoError(t, err)
+
+	var decoded idempotency.Record
+	zhtest.AssertNoError(t, idempotency.JSONCodec{}.Unmarshal([]byte(raw), &decoded))
+	zhtest.AssertDeepEqual(t, record, decoded)
 }
