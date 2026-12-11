@@ -7,11 +7,11 @@ import (
 	"net/http"
 	"time"
 
-	zh "github.com/alexferl/zerohttp"
-	rediscache "github.com/alexferl/zerohttp-contrib/middleware/cache/redis"
-	"github.com/alexferl/zerohttp/httpx"
-	zcache "github.com/alexferl/zerohttp/middleware/cache"
 	"github.com/redis/go-redis/v9"
+	rediscache "go.zerohttp.dev/contrib/middleware/cache/redis/v2"
+	zh "go.zerohttp.dev/zerohttp/v2"
+	"go.zerohttp.dev/zerohttp/v2/httpx"
+	zcache "go.zerohttp.dev/zerohttp/v2/middleware/cache"
 )
 
 func main() {

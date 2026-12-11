@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	zsse "github.com/alexferl/zerohttp/sse"
+	zsse "go.zerohttp.dev/zerohttp/v2/sse"
 
 	"github.com/redis/go-redis/v9"
 )

@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alexferl/zerohttp/httpx"
-	zsse "github.com/alexferl/zerohttp/sse"
+	"go.zerohttp.dev/zerohttp/v2/httpx"
+	zsse "go.zerohttp.dev/zerohttp/v2/sse"
 )
 
 // soakDuration returns how long the churn soak runs. CI uses the default; set

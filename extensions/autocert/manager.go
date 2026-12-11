@@ -6,7 +6,7 @@ import (
 	"crypto/tls"
 	"net/http"
 
-	zautocert "github.com/alexferl/zerohttp/extensions/autocert"
+	zautocert "go.zerohttp.dev/zerohttp/v2/extensions/autocert"
 	"golang.org/x/crypto/acme/autocert"
 )
 

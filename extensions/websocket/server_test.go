@@ -7,9 +7,9 @@ import (
 	"sync"
 	"testing"
 
-	zwebsocket "github.com/alexferl/zerohttp/extensions/websocket"
-	"github.com/alexferl/zerohttp/zhtest"
 	"github.com/gorilla/websocket"
+	zwebsocket "go.zerohttp.dev/zerohttp/v2/extensions/websocket"
+	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
 
 func TestNewUpgrader(t *testing.T) {

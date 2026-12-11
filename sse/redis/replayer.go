@@ -7,8 +7,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/alexferl/zerohttp/metrics"
-	zsse "github.com/alexferl/zerohttp/sse"
+	"go.zerohttp.dev/zerohttp/v2/metrics"
+	zsse "go.zerohttp.dev/zerohttp/v2/sse"
 
 	"github.com/redis/go-redis/v9"
 )

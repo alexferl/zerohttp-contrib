@@ -4,8 +4,8 @@ import (
 	"net"
 	"net/http"
 
-	zwebsocket "github.com/alexferl/zerohttp/extensions/websocket"
 	"github.com/gorilla/websocket"
+	zwebsocket "go.zerohttp.dev/zerohttp/v2/extensions/websocket"
 )
 
 // Upgrader wraps gorilla/websocket to implement websocket.Upgrader

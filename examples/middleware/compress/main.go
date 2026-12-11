@@ -4,11 +4,11 @@ import (
 	"log"
 	"net/http"
 
-	"github.com/alexferl/zerohttp"
-	brotlicompress "github.com/alexferl/zerohttp-contrib/middleware/compress/brotli"
-	zstdcompress "github.com/alexferl/zerohttp-contrib/middleware/compress/zstd"
-	"github.com/alexferl/zerohttp/httpx"
-	zcompress "github.com/alexferl/zerohttp/middleware/compress"
+	brotlicompress "go.zerohttp.dev/contrib/middleware/compress/brotli/v2"
+	zstdcompress "go.zerohttp.dev/contrib/middleware/compress/zstd/v2"
+	"go.zerohttp.dev/zerohttp/v2"
+	"go.zerohttp.dev/zerohttp/v2/httpx"
+	zcompress "go.zerohttp.dev/zerohttp/v2/middleware/compress"
 )
 
 func main() {

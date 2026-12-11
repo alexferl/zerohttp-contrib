@@ -8,7 +8,7 @@ import (
 	"github.com/lestrrat-go/jwx/v3/jwa"
 	"github.com/lestrrat-go/jwx/v3/jwk"
 
-	"github.com/alexferl/zerohttp/storage"
+	"go.zerohttp.dev/zerohttp/v2/storage"
 )
 
 // Config configures the JWT authentication middleware.

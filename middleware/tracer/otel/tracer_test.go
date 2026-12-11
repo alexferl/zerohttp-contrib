@@ -5,12 +5,12 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/alexferl/zerohttp/trace"
-	"github.com/alexferl/zerohttp/zhtest"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"go.zerohttp.dev/zerohttp/v2/trace"
+	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
 
 func TestNewHTTPDefault(t *testing.T) {

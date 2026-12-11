@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alexferl/zerohttp/middleware/cache"
-	"github.com/alexferl/zerohttp/zhtest"
 	"github.com/redis/go-redis/v9"
+	"go.zerohttp.dev/zerohttp/v2/middleware/cache"
+	"go.zerohttp.dev/zerohttp/v2/zhtest"
 )
 
 // mockRedisClient is a mock implementation of Client for testing.

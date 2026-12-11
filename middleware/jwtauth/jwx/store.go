@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/alexferl/zerohttp/storage"
+	"go.zerohttp.dev/zerohttp/v2/storage"
 )
 
 // StorageAdapter wraps storage.Storage to provide token revocation functionality.

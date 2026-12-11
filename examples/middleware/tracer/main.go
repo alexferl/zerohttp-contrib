@@ -5,9 +5,9 @@ import (
 	"log"
 	"net/http"
 
-	zh "github.com/alexferl/zerohttp"
-	oteltracer "github.com/alexferl/zerohttp-contrib/middleware/tracer/otel"
-	ztracer "github.com/alexferl/zerohttp/middleware/tracer"
+	oteltracer "go.zerohttp.dev/contrib/middleware/tracer/otel/v2"
+	zh "go.zerohttp.dev/zerohttp/v2"
+	ztracer "go.zerohttp.dev/zerohttp/v2/middleware/tracer"
 )
 
 func main() {

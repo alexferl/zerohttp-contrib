@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/alexferl/zerohttp/middleware/jwtauth"
-	"github.com/alexferl/zerohttp/storage"
+	"go.zerohttp.dev/zerohttp/v2/middleware/jwtauth"
+	"go.zerohttp.dev/zerohttp/v2/storage"
 )
 
 const (
