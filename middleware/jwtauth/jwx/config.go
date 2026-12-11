@@ -3,6 +3,7 @@ package jwtauth
 import (
 	"fmt"
 	"strconv"
+	"time"
 
 	"github.com/lestrrat-go/jwx/v3/jwa"
 	"github.com/lestrrat-go/jwx/v3/jwk"
@@ -90,6 +91,13 @@ type Config struct {
 	// Default: false ("not before" is validated)
 	DisableNotBeforeValidation bool
 
+	// RevocationTTL bounds a revocation marker when the token has no usable
+	// exp claim. Tokens with an exp claim are revoked for their remaining
+	// lifetime, and already-expired tokens are not stored. This also covers
+	// sessions revoked with claims that have no exp.
+	// Default: 7 days (the core refresh token default)
+	RevocationTTL time.Duration
+
 	// TokenKeyFunc generates the storage key for a token from its claims.
 	// Default uses the following precedence:
 	//
@@ -140,6 +148,7 @@ func DefaultConfig() Config {
 		Algorithm:          jwa.HS256(),
 		ValidateExpiration: true,
 		ValidateNotBefore:  true,
+		RevocationTTL:      7 * 24 * time.Hour,
 		TokenKeyFunc:       defaultTokenKeyFunc,
 		KeySelector:        defaultKeySelector,
 	}
