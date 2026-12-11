@@ -46,8 +46,10 @@ local last_refill = tonumber(bucket[2])
 if tokens == nil then
     tokens = capacity - 1
     redis.call('HMSET', key, 'tokens', tokens, 'last_refill', now)
-    redis.call('EXPIRE', key, math.ceil(capacity / refill_rate))
-    return {1, tokens, math.floor(now + (1 / refill_rate) * 1000)}
+    local ttl = math.ceil((capacity - tokens) / refill_rate)
+    if ttl < 1 then ttl = 1 end
+    redis.call('EXPIRE', key, ttl)
+    return {1, tokens, math.floor(now + (capacity - tokens) / refill_rate * 1000)}
 end
 
 local elapsed = (now - last_refill) / 1000.0
@@ -57,13 +59,22 @@ tokens = math.min(capacity, tokens + refill)
 if tokens >= 1 then
     tokens = tokens - 1
     redis.call('HMSET', key, 'tokens', tokens, 'last_refill', now)
-    local reset_time = now + math.ceil((1 - tokens) / refill_rate * 1000)
+    -- Keep the key alive until the bucket is full again. Otherwise an idle
+    -- window can expire the key while it is still short of capacity and grant
+    -- a free bucket.
+    local ttl = math.ceil((capacity - tokens) / refill_rate)
+    if ttl < 1 then ttl = 1 end
+    redis.call('EXPIRE', key, ttl)
+    local reset_time = now + math.ceil((capacity - tokens) / refill_rate * 1000)
     return {1, math.floor(tokens), reset_time}
 else
     -- Persist the refilled tokens too. Otherwise every denied request
     -- discards the accumulated refill and the bucket never recovers.
     redis.call('HMSET', key, 'tokens', tokens, 'last_refill', now)
-    local reset_time = now + math.ceil((1 - tokens) / refill_rate * 1000)
+    local ttl = math.ceil((capacity - tokens) / refill_rate)
+    if ttl < 1 then ttl = 1 end
+    redis.call('EXPIRE', key, ttl)
+    local reset_time = now + math.ceil((capacity - tokens) / refill_rate * 1000)
     return {0, 0, reset_time}
 end
 `
@@ -130,6 +141,13 @@ type Config struct {
 	// KeyPrefix is the prefix for Redis keys.
 	// Default: "ratelimit:"
 	KeyPrefix string
+
+	// FailOpen allows requests when Redis or the Lua script fails.
+	// When false, a failed check denies the request and enforces the limit.
+	// Use fail-open to preserve availability during Redis outages, or
+	// fail-closed to keep rate limits enforced.
+	// Default: false (fail closed)
+	FailOpen bool
 }
 
 // DefaultConfig is the default configuration for Store.
@@ -138,6 +156,7 @@ var DefaultConfig = Config{
 	Window:    time.Minute,
 	Rate:      100,
 	KeyPrefix: "ratelimit:",
+	FailOpen:  false,
 }
 
 // Store implements ratelimit.Store using Redis for distributed
@@ -148,6 +167,7 @@ type Store struct {
 	rate         int
 	algorithm    zratelimit.Algorithm
 	keyPrefix    string
+	failOpen     bool
 	memberPrefix string
 	seq          atomic.Uint64
 }
@@ -177,6 +197,9 @@ func New(client Client, cfg ...Config) *Store {
 		if userCfg.KeyPrefix != "" {
 			c.KeyPrefix = userCfg.KeyPrefix
 		}
+		if userCfg.FailOpen {
+			c.FailOpen = true
+		}
 	}
 
 	// A per-store prefix keeps sorted-set members unique across processes
@@ -190,6 +213,7 @@ func New(client Client, cfg ...Config) *Store {
 		rate:         c.Rate,
 		algorithm:    c.Algorithm,
 		keyPrefix:    c.KeyPrefix,
+		failOpen:     c.FailOpen,
 		memberPrefix: hex.EncodeToString(prefixBytes[:]),
 	}
 }
@@ -209,6 +233,13 @@ func (s *Store) CheckAndRecord(ctx context.Context, key string, now time.Time) (
 	}
 }
 
+// failureResult applies the configured failure policy. The stored quota is
+// unknown, so the result reports no remaining requests and a reset one window
+// away. Fail-open admits the request; fail-closed denies it.
+func (s *Store) failureResult(now time.Time) (bool, int, time.Time) {
+	return s.failOpen, 0, now.Add(s.window)
+}
+
 // checkTokenBucket implements the token bucket algorithm using a Lua script
 // for atomic operations. Supports burst by accumulating unused tokens.
 func (s *Store) checkTokenBucket(ctx context.Context, key string, now time.Time) (bool, int, time.Time) {
@@ -218,13 +249,12 @@ func (s *Store) checkTokenBucket(ctx context.Context, key string, now time.Time)
 
 	result, err := s.client.Eval(ctx, tokenBucketScript, []string{redisKey}, capacity, refillRate, now.UnixMilli()).Result()
 	if err != nil {
-		// On error, allow the request (fail open)
-		return true, s.rate - 1, now.Add(s.window)
+		return s.failureResult(now)
 	}
 
 	values, ok := result.([]interface{})
 	if !ok || len(values) != 3 {
-		return true, s.rate - 1, now.Add(s.window)
+		return s.failureResult(now)
 	}
 
 	allowed := values[0].(int64) == 1
@@ -242,13 +272,12 @@ func (s *Store) checkFixedWindow(ctx context.Context, key string, now time.Time)
 
 	result, err := s.client.Eval(ctx, fixedWindowScript, []string{redisKey}, windowMs).Result()
 	if err != nil {
-		// On error, allow the request (fail open)
-		return true, s.rate - 1, now.Add(s.window)
+		return s.failureResult(now)
 	}
 
 	values, ok := result.([]interface{})
 	if !ok || len(values) != 2 {
-		return true, s.rate - 1, now.Add(s.window)
+		return s.failureResult(now)
 	}
 
 	count := values[0].(int64)
@@ -280,13 +309,12 @@ func (s *Store) checkSlidingWindow(ctx context.Context, key string, now time.Tim
 		member,
 	).Result()
 	if err != nil {
-		// On error, allow the request (fail open)
-		return true, s.rate - 1, now.Add(s.window)
+		return s.failureResult(now)
 	}
 
 	values, ok := result.([]interface{})
 	if !ok || len(values) != 3 {
-		return true, s.rate - 1, now.Add(s.window)
+		return s.failureResult(now)
 	}
 
 	allowed := values[0].(int64) == 1

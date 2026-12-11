@@ -9,6 +9,7 @@ import (
 
 	"github.com/alexferl/zerohttp/middleware/ratelimit"
 	"github.com/alexferl/zerohttp/zhtest"
+	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -141,6 +142,7 @@ func TestNewStore_Defaults(t *testing.T) {
 	zhtest.AssertEqual(t, 100, store.rate)
 	zhtest.AssertEqual(t, ratelimit.TokenBucket, store.algorithm)
 	zhtest.AssertEqual(t, "ratelimit:", store.keyPrefix)
+	zhtest.AssertFalse(t, store.failOpen)
 }
 
 func TestStore_CheckAndRecord_Allowed(t *testing.T) {
@@ -190,26 +192,39 @@ func TestStore_CheckAndRecord_Denied(t *testing.T) {
 }
 
 func TestStore_CheckAndRecord_RedisError(t *testing.T) {
-	client := &mockRedisClient{
-		eval: func(ctx context.Context, script string, keys []string, args ...interface{}) *redis.Cmd {
-			cmd := redis.NewCmd(ctx, "eval", script, len(keys))
-			cmd.SetErr(errors.New("redis connection error"))
-			return cmd
-		},
-	}
+	newStore := func(failOpen bool) *Store {
+		client := &mockRedisClient{
+			eval: func(ctx context.Context, script string, keys []string, args ...interface{}) *redis.Cmd {
+				cmd := redis.NewCmd(ctx, "eval", script, len(keys))
+				cmd.SetErr(errors.New("redis connection error"))
+				return cmd
+			},
+		}
 
-	store := New(client, Config{
-		Algorithm: ratelimit.SlidingWindow,
-		Window:    time.Minute,
-		Rate:      10,
-	})
+		return New(client, Config{
+			Algorithm: ratelimit.SlidingWindow,
+			Window:    time.Minute,
+			Rate:      10,
+			FailOpen:  failOpen,
+		})
+	}
 	now := time.Now()
 
-	// Should fail open (allow request) on Redis error
-	allowed, remaining, _ := store.CheckAndRecord(context.Background(), "test-key", now)
+	t.Run("fail closed by default", func(t *testing.T) {
+		allowed, remaining, resetTime := newStore(false).CheckAndRecord(context.Background(), "test-key", now)
 
-	zhtest.AssertTrue(t, allowed)
-	zhtest.AssertEqual(t, 9, remaining) // rate - 1
+		zhtest.AssertFalse(t, allowed)
+		zhtest.AssertEqual(t, 0, remaining)
+		zhtest.AssertTrue(t, resetTime.After(now))
+	})
+
+	t.Run("fail open when configured", func(t *testing.T) {
+		allowed, remaining, resetTime := newStore(true).CheckAndRecord(context.Background(), "test-key", now)
+
+		zhtest.AssertTrue(t, allowed)
+		zhtest.AssertEqual(t, 0, remaining)
+		zhtest.AssertTrue(t, resetTime.After(now))
+	})
 }
 
 func TestStore_SlidingWindow_UsesAtomicScript(t *testing.T) {
@@ -386,49 +401,75 @@ func TestStore_TokenBucket_Denied(t *testing.T) {
 }
 
 func TestStore_TokenBucket_RedisError(t *testing.T) {
-	client := &mockRedisClient{
-		eval: func(ctx context.Context, script string, keys []string, args ...interface{}) *redis.Cmd {
-			cmd := redis.NewCmd(ctx, "eval", script, len(keys))
-			cmd.SetErr(errors.New("redis error"))
-			return cmd
-		},
-	}
+	newStore := func(failOpen bool) *Store {
+		client := &mockRedisClient{
+			eval: func(ctx context.Context, script string, keys []string, args ...interface{}) *redis.Cmd {
+				cmd := redis.NewCmd(ctx, "eval", script, len(keys))
+				cmd.SetErr(errors.New("redis error"))
+				return cmd
+			},
+		}
 
-	store := New(client, Config{
-		Algorithm: ratelimit.TokenBucket,
-		Window:    time.Minute,
-		Rate:      10,
-	})
+		return New(client, Config{
+			Algorithm: ratelimit.TokenBucket,
+			Window:    time.Minute,
+			Rate:      10,
+			FailOpen:  failOpen,
+		})
+	}
 	now := time.Now()
 
-	// Should fail open on Redis error
-	allowed, remaining, _ := store.CheckAndRecord(context.Background(), "test-key", now)
+	t.Run("fail closed by default", func(t *testing.T) {
+		allowed, remaining, resetTime := newStore(false).CheckAndRecord(context.Background(), "test-key", now)
 
-	zhtest.AssertTrue(t, allowed)
-	zhtest.AssertEqual(t, 9, remaining) // rate - 1
+		zhtest.AssertFalse(t, allowed)
+		zhtest.AssertEqual(t, 0, remaining)
+		zhtest.AssertTrue(t, resetTime.After(now))
+	})
+
+	t.Run("fail open when configured", func(t *testing.T) {
+		allowed, remaining, resetTime := newStore(true).CheckAndRecord(context.Background(), "test-key", now)
+
+		zhtest.AssertTrue(t, allowed)
+		zhtest.AssertEqual(t, 0, remaining)
+		zhtest.AssertTrue(t, resetTime.After(now))
+	})
 }
 
 func TestStore_TokenBucket_InvalidResult(t *testing.T) {
-	client := &mockRedisClient{
-		eval: func(ctx context.Context, script string, keys []string, args ...interface{}) *redis.Cmd {
-			cmd := redis.NewCmd(ctx, "eval", script, len(keys))
-			cmd.SetVal("invalid")
-			return cmd
-		},
-	}
+	newStore := func(failOpen bool) *Store {
+		client := &mockRedisClient{
+			eval: func(ctx context.Context, script string, keys []string, args ...interface{}) *redis.Cmd {
+				cmd := redis.NewCmd(ctx, "eval", script, len(keys))
+				cmd.SetVal("invalid")
+				return cmd
+			},
+		}
 
-	store := New(client, Config{
-		Algorithm: ratelimit.TokenBucket,
-		Window:    time.Minute,
-		Rate:      10,
-	})
+		return New(client, Config{
+			Algorithm: ratelimit.TokenBucket,
+			Window:    time.Minute,
+			Rate:      10,
+			FailOpen:  failOpen,
+		})
+	}
 	now := time.Now()
 
-	// Should fail open on invalid result
-	allowed, remaining, _ := store.CheckAndRecord(context.Background(), "test-key", now)
+	t.Run("fail closed by default", func(t *testing.T) {
+		allowed, remaining, resetTime := newStore(false).CheckAndRecord(context.Background(), "test-key", now)
 
-	zhtest.AssertTrue(t, allowed)
-	zhtest.AssertEqual(t, 9, remaining)
+		zhtest.AssertFalse(t, allowed)
+		zhtest.AssertEqual(t, 0, remaining)
+		zhtest.AssertTrue(t, resetTime.After(now))
+	})
+
+	t.Run("fail open when configured", func(t *testing.T) {
+		allowed, remaining, resetTime := newStore(true).CheckAndRecord(context.Background(), "test-key", now)
+
+		zhtest.AssertTrue(t, allowed)
+		zhtest.AssertEqual(t, 0, remaining)
+		zhtest.AssertTrue(t, resetTime.After(now))
+	})
 }
 
 func TestStore_TokenBucket_KeyPrefix(t *testing.T) {
@@ -502,25 +543,39 @@ func TestStore_FixedWindow_Denied(t *testing.T) {
 }
 
 func TestStore_FixedWindow_RedisError(t *testing.T) {
-	client := &mockRedisClient{
-		eval: func(ctx context.Context, script string, keys []string, args ...interface{}) *redis.Cmd {
-			cmd := redis.NewCmd(ctx, "eval", script, len(keys))
-			cmd.SetErr(errors.New("redis error"))
-			return cmd
-		},
-	}
+	newStore := func(failOpen bool) *Store {
+		client := &mockRedisClient{
+			eval: func(ctx context.Context, script string, keys []string, args ...interface{}) *redis.Cmd {
+				cmd := redis.NewCmd(ctx, "eval", script, len(keys))
+				cmd.SetErr(errors.New("redis error"))
+				return cmd
+			},
+		}
 
-	store := New(client, Config{
-		Algorithm: ratelimit.FixedWindow,
-		Window:    time.Minute,
-		Rate:      10,
-	})
+		return New(client, Config{
+			Algorithm: ratelimit.FixedWindow,
+			Window:    time.Minute,
+			Rate:      10,
+			FailOpen:  failOpen,
+		})
+	}
 	now := time.Now()
 
-	allowed, remaining, _ := store.CheckAndRecord(context.Background(), "test-key", now)
+	t.Run("fail closed by default", func(t *testing.T) {
+		allowed, remaining, resetTime := newStore(false).CheckAndRecord(context.Background(), "test-key", now)
 
-	zhtest.AssertTrue(t, allowed)
-	zhtest.AssertEqual(t, 9, remaining)
+		zhtest.AssertFalse(t, allowed)
+		zhtest.AssertEqual(t, 0, remaining)
+		zhtest.AssertTrue(t, resetTime.After(now))
+	})
+
+	t.Run("fail open when configured", func(t *testing.T) {
+		allowed, remaining, resetTime := newStore(true).CheckAndRecord(context.Background(), "test-key", now)
+
+		zhtest.AssertTrue(t, allowed)
+		zhtest.AssertEqual(t, 0, remaining)
+		zhtest.AssertTrue(t, resetTime.After(now))
+	})
 }
 
 func TestStore_FixedWindow_ScriptArgs(t *testing.T) {
@@ -590,4 +645,56 @@ func TestStore_DefaultAlgorithm(t *testing.T) {
 
 	zhtest.AssertTrue(t, allowed)
 	zhtest.AssertEqual(t, 5, remaining)
+}
+
+func TestStore_TokenBucket_ResetAndTTLWithRealScript(t *testing.T) {
+	mr := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	defer func() { _ = client.Close() }()
+
+	store := New(client, Config{
+		Algorithm: ratelimit.TokenBucket,
+		Window:    time.Minute,
+		Rate:      5,
+	})
+	ctx := context.Background()
+	start := time.Now()
+	key := "ratelimit:tb:user"
+
+	check := func(now time.Time) (bool, int, time.Time) {
+		t.Helper()
+		allowed, remaining, reset := store.CheckAndRecord(ctx, "user", now)
+		zhtest.AssertTrue(t, reset.After(now))
+		return allowed, remaining, reset
+	}
+
+	// The first request consumes one token. The reset is the time until the
+	// bucket is full again, which is one token's interval for this burst.
+	allowed, remaining, _ := check(start)
+	zhtest.AssertTrue(t, allowed)
+	zhtest.AssertEqual(t, 4, remaining)
+
+	// Keep the bucket alive through the original fixed TTL while checking
+	// that every result reports a reset in the future.
+	for i := 1; i <= 5; i++ {
+		mr.FastForward(10 * time.Second)
+		allowed, _, _ = check(start.Add(time.Duration(i) * 10 * time.Second))
+		zhtest.AssertTrue(t, allowed)
+	}
+
+	// Spend the bucket late in the original key lifetime. A fixed TTL set
+	// only at creation would leave the key about one second from expiry.
+	mr.FastForward(9 * time.Second)
+	late := start.Add(59 * time.Second)
+	for range 3 {
+		allowed, _, _ = check(late)
+		zhtest.AssertTrue(t, allowed)
+	}
+	allowed, _, _ = check(late)
+	zhtest.AssertFalse(t, allowed)
+
+	// The key must stay alive long enough to cover a full refill from the
+	// last write. Without refreshing the TTL it would expire almost
+	// immediately and grant a free bucket.
+	zhtest.AssertTrue(t, mr.TTL(key) > time.Second)
 }
