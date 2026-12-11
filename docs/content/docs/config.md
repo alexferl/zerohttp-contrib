@@ -20,8 +20,15 @@ Values are resolved in this order:
 3. Config file
 4. Defaults
 
-The config file is selected by `--config`, then `<APP>_CONFIG`, then a
-`config.toml` searched in `.`, `/etc/<app>/`, and `$HOME/.config/<app>/`.
+The config file is selected by `--config`, then `<APP>_CONFIG`, then a file
+with the configured name and type's extension, searched in `.`, `/etc/<app>/`,
+and `$HOME/.config/<app>/`. Only the configured type is searched, so a stray
+`config.json` cannot replace `config.toml`. For YAML both `.yaml` and `.yml`
+are accepted, `.yaml` is preferred, and an explicit file may use either
+extension. An explicit file must have one of the accepted extensions.
+
+Environment variables are read once during `Load`. Changing the environment
+afterwards does not affect the loader.
 
 ## Explicit registration
 
@@ -41,14 +48,23 @@ if err := loader.Load(); err != nil {
     log.Fatal(err)
 }
 
-addr := loader.GetValue[string]("server.addr")
-enabled := loader.GetValue[bool]("metrics.enabled")
-tags := loader.GetSlice[string]("tags")
-labels := loader.GetStringMap[string]("labels")
+addr, err := loader.GetValue[string]("server.addr")
+if err != nil {
+    log.Fatal(err)
+}
+enabled, err := loader.GetValue[bool]("metrics.enabled")
+tags, err := loader.GetSlice[string]("tags")
+labels, err := loader.GetStringMap[string]("labels")
 ```
 
 `Value`, `Slice`, and `StringMap` accept any of the supported scalar, slice
 element, and map value types. Named types such as `type Port int` work too.
+
+`Load` resolves and validates every registered value. It returns an error when
+a flag, environment variable, or config file value does not fit the registered
+type, for example `300` for an `int8` or a value out of range for a `uint8`.
+The getters return the same errors for unregistered keys instead of silently
+truncating.
 
 ## Struct registration
 
@@ -90,7 +106,9 @@ explicit registration for a key wins.
 `Register` creates flags for supported scalars and collections. Fields without
 a flag still participate in `Unmarshal`, including values from the config file
 and environment. Nil pointer-to-struct subtrees are traversed using zero
-values.
+values. `time.Time` fields accept RFC 3339 strings from the environment and
+config file. Recursive struct types cannot be enumerated and are rejected with
+an error.
 
 ## Environment variables
 
@@ -122,6 +140,9 @@ MYSERVICE_TAGS='["api","worker"]'
 MYSERVICE_LABELS='{"env":"prod","tier":"web"}'
 ```
 
+Both forms work with the generic getters as well as `Unmarshal`, and decoding
+a struct does not change what the getters return.
+
 ## Computed defaults
 
 `IsExplicit` reports whether a key came from a flag, environment variable, or
@@ -138,9 +159,8 @@ if !loader.IsExplicit("server.dev_mode") {
 
 The typed registration methods (`String`, `Bool`, `Int`, `Int64`, `Uint`,
 `Uint64`, `Float64`, `Duration`) and their getters (`GetString`, `GetBool`,
-and so on) remain available and fully functional in v1. They are deprecated in
-favor of the generic methods above. They will be removed in the next major
-release, together with a rename of the raw `Get` method to `Raw`.
+and so on) remain available as deprecated aliases of the generic methods. Use
+the generic methods above in new code.
 
 ## Reference
 

@@ -282,13 +282,24 @@ func TestStringSlice(t *testing.T) {
 	if err := l.Load(); err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if got := l.GetStringSlice("origin.urls"); len(got) != 2 || got[0] != "http://a" || got[1] != "http://b" {
+	if got := mustGetStringSlice(t, l, "origin.urls"); len(got) != 2 || got[0] != "http://a" || got[1] != "http://b" {
 		t.Errorf("GetStringSlice = %v", got)
 	}
 
 	t.Setenv("APP_ORIGIN_URLS", "http://c, http://d")
-	if got := l.GetStringSlice("origin.urls"); len(got) != 2 || got[0] != "http://c" || got[1] != "http://d" {
+	envLoader := New("app", WithArgs())
+	envLoader.StringSlice("origin-url", "origin.urls", nil, "origin URLs")
+	if err := envLoader.Load(); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if got := mustGetStringSlice(t, envLoader, "origin.urls"); len(got) != 2 || got[0] != "http://c" || got[1] != "http://d" {
 		t.Errorf("GetStringSlice with env = %v", got)
+	}
+
+	// The environment is resolved once by Load.
+	t.Setenv("APP_ORIGIN_URLS", "http://x,http://y")
+	if got := mustGetStringSlice(t, envLoader, "origin.urls"); len(got) != 2 || got[0] != "http://c" || got[1] != "http://d" {
+		t.Errorf("GetStringSlice changed after Load = %v", got)
 	}
 
 	flagLoader := New("app", WithArgs("--origin-url", "http://e,http://f"))
@@ -296,7 +307,7 @@ func TestStringSlice(t *testing.T) {
 	if err := flagLoader.Load(); err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if got := flagLoader.GetStringSlice("origin.urls"); len(got) != 2 || got[0] != "http://e" || got[1] != "http://f" {
+	if got := mustGetStringSlice(t, flagLoader, "origin.urls"); len(got) != 2 || got[0] != "http://e" || got[1] != "http://f" {
 		t.Errorf("GetStringSlice with flag = %v", got)
 	}
 }
@@ -459,5 +470,158 @@ func TestWithFlagSet(t *testing.T) {
 	}
 	if !debug {
 		t.Error("debug = false, want true from the provided flag set")
+	}
+}
+
+func TestEnvironmentResolvedOnce(t *testing.T) {
+	isolate(t)
+	t.Setenv("APP_SERVER_ADDR", "first")
+	t.Setenv("APP_INTS", "1,2")
+
+	l := New("app", WithArgs())
+	l.Value("addr", "server.addr", "default", "")
+	l.Slice("ints", "ints", []int(nil), "")
+	if err := l.Load(); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	t.Setenv("APP_SERVER_ADDR", "second")
+	t.Setenv("APP_INTS", "3,4")
+
+	if got := mustGetValue[string](t, l, "server.addr"); got != "first" {
+		t.Errorf("server.addr = %q, want the pre-Load value", got)
+	}
+	if got := mustGetSlice[int](t, l, "ints"); len(got) != 2 || got[0] != 1 || got[1] != 2 {
+		t.Errorf("ints = %v, want the pre-Load value", got)
+	}
+}
+
+func TestDuplicateFlagReturnsError(t *testing.T) {
+	isolate(t)
+	l := New("app", WithArgs())
+	l.Value("x", "a", "", "")
+	l.Value("x", "b", "", "")
+
+	err := l.Load()
+	if err == nil || !strings.Contains(err.Error(), "already registered") {
+		t.Fatalf("Load error = %v, want duplicate flag error instead of a panic", err)
+	}
+}
+
+func TestConfigFileSelectionIsDeterministic(t *testing.T) {
+	t.Run("ignores other extensions", func(t *testing.T) {
+		dir := isolate(t)
+		writeConfig(t, dir, "config.json", `{"server":{"addr":"json"}}`)
+		writeConfig(t, dir, "config.toml", "[server]\naddr = \"toml\"\n")
+
+		l := New("app", WithArgs())
+		l.Value("addr", "server.addr", "", "")
+		if err := l.Load(); err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if got := mustGetValue[string](t, l, "server.addr"); got != "toml" {
+			t.Errorf("server.addr = %q, want the TOML file", got)
+		}
+		if filepath.Ext(l.ConfigPath()) != ".toml" {
+			t.Errorf("ConfigPath = %q, want .toml", l.ConfigPath())
+		}
+	})
+
+	t.Run("yaml accepts yml", func(t *testing.T) {
+		dir := isolate(t)
+		path := writeConfig(t, dir, "config.yml", "server:\n  addr: yml\n")
+
+		l := New("app", WithArgs("--config", path), WithConfigType("yaml"))
+		l.Value("addr", "server.addr", "", "")
+		if err := l.Load(); err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if got := mustGetValue[string](t, l, "server.addr"); got != "yml" {
+			t.Errorf("server.addr = %q", got)
+		}
+	})
+
+	t.Run("yml type accepts yaml", func(t *testing.T) {
+		dir := isolate(t)
+		path := writeConfig(t, dir, "config.yaml", "server:\n  addr: yaml\n")
+
+		l := New("app", WithArgs("--config", path), WithConfigType("yml"))
+		l.Value("addr", "server.addr", "", "")
+		if err := l.Load(); err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if got := mustGetValue[string](t, l, "server.addr"); got != "yaml" {
+			t.Errorf("server.addr = %q", got)
+		}
+	})
+
+	t.Run("implicit yaml prefers yaml over yml", func(t *testing.T) {
+		dir := isolate(t)
+		writeConfig(t, dir, "config.yaml", "server:\n  addr: yaml\n")
+		writeConfig(t, dir, "config.yml", "server:\n  addr: yml\n")
+
+		l := New("app", WithArgs(), WithConfigType("yaml"))
+		l.Value("addr", "server.addr", "", "")
+		if err := l.Load(); err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if got := mustGetValue[string](t, l, "server.addr"); got != "yaml" {
+			t.Errorf("server.addr = %q, want config.yaml", got)
+		}
+	})
+
+	t.Run("extensionless explicit file is rejected", func(t *testing.T) {
+		dir := isolate(t)
+		writeConfig(t, dir, "config", "addr = \"x\"\n")
+
+		l := New("app", WithArgs("--config", filepath.Join(dir, "config")))
+		if err := l.Load(); err == nil || !strings.Contains(err.Error(), "extension") {
+			t.Fatalf("Load error = %v, want extension error", err)
+		}
+	})
+}
+
+func TestKeyAndEnvironmentCollisions(t *testing.T) {
+	t.Run("case-insensitive keys", func(t *testing.T) {
+		isolate(t)
+		l := New("app", WithArgs())
+		l.Value("upper", "Server.Addr", "", "")
+		l.Value("lower", "server.addr", "", "")
+
+		err := l.Load()
+		if err == nil || !strings.Contains(err.Error(), "already registered") {
+			t.Fatalf("Load error = %v, want key collision", err)
+		}
+	})
+
+	t.Run("environment names", func(t *testing.T) {
+		isolate(t)
+		l := New("app", WithArgs())
+		l.Value("dotted", "a.b", "", "")
+		l.Value("underscored", "a_b", "", "")
+
+		err := l.Load()
+		if err == nil || !strings.Contains(err.Error(), "share environment variable") {
+			t.Fatalf("Load error = %v, want environment collision", err)
+		}
+	})
+}
+
+func TestSearchPathsExpandEnvironment(t *testing.T) {
+	dir := isolate(t)
+	configDir := filepath.Join(dir, "custom")
+	if err := os.MkdirAll(configDir, 0o700); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	writeConfig(t, configDir, "config.toml", "[server]\naddr = \"expanded\"\n")
+	t.Setenv("CONFIG_DIR", configDir)
+
+	l := New("app", WithArgs(), WithSearchPaths("$CONFIG_DIR"))
+	l.Value("addr", "server.addr", "", "")
+	if err := l.Load(); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if got := mustGetValue[string](t, l, "server.addr"); got != "expanded" {
+		t.Errorf("server.addr = %q", got)
 	}
 }

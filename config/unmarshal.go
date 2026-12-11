@@ -1,12 +1,13 @@
 package config
 
 import (
-	"encoding/json"
+	"errors"
 	"fmt"
-	"os"
 	"reflect"
 	"strings"
 	"time"
+
+	"github.com/go-viper/mapstructure/v2"
 )
 
 var timeType = reflect.TypeFor[time.Time]()
@@ -14,37 +15,62 @@ var timeType = reflect.TypeFor[time.Time]()
 // Unmarshal decodes the effective configuration into target. It must be called
 // after Load.
 //
-// Unlike plain viper.Unmarshal, Unmarshal also binds environment variables for
-// scalar fields, slices of scalar elements, and maps with string keys and
-// scalar values. Slices use comma-separated environment values, matching the
+// Only values with an effective source are decoded. Fields that have no flag,
+// environment variable, config file entry, or registered default keep the value
+// they had in target. Scalar fields, slices of scalar elements, and maps with
+// string keys and scalar values also read environment variables that were not
+// registered. Slices use comma-separated environment values, matching the
 // StringSlice flag syntax, and JSON arrays. Maps use comma-separated key=value
 // pairs and JSON objects. JSON also covers slices and maps with composite
 // values. Struct fields are traversed recursively using mapstructure tags.
-// Arrays and other composite fields read from the config file or viper
-// defaults.
+// Recursive struct types are rejected with an error.
 func (l *Loader) Unmarshal(target any) error {
 	if target == nil {
 		return fmt.Errorf("config: nil unmarshal target")
 	}
+	rv := reflect.ValueOf(target)
+	if rv.Kind() != reflect.Pointer || rv.IsNil() {
+		return fmt.Errorf("config: nil unmarshal target")
+	}
 
-	if err := l.bindStructEnv(reflect.TypeOf(target), ""); err != nil {
+	settings := make(map[string]any)
+	if err := l.collect(rv.Type().Elem(), rv.Elem(), settings, "", make(map[reflect.Type]bool)); err != nil {
 		return err
 	}
-	if err := l.v.Unmarshal(target); err != nil {
+
+	decoder, err := mapstructure.NewDecoder(&mapstructure.DecoderConfig{
+		Result:           target,
+		WeaklyTypedInput: true,
+		DecodeHook: mapstructure.ComposeDecodeHookFunc(
+			mapstructure.StringToTimeDurationHookFunc(),
+			mapstructure.StringToTimeHookFunc(time.RFC3339),
+			stringToWeakSliceHookFunc(","),
+		),
+	})
+	if err != nil {
+		return fmt.Errorf("unmarshal config: %w", err)
+	}
+	if err := decoder.Decode(settings); err != nil {
 		return fmt.Errorf("unmarshal config: %w", err)
 	}
 	return nil
 }
 
-func (l *Loader) bindStructEnv(t reflect.Type, prefix string) error {
-	for t.Kind() == reflect.Pointer {
-		t = t.Elem()
+// collect builds the effective settings map for the target struct.
+func (l *Loader) collect(rt reflect.Type, target reflect.Value, dst map[string]any, prefix string, path map[reflect.Type]bool) error {
+	for rt.Kind() == reflect.Pointer {
+		rt = rt.Elem()
 	}
-	if t.Kind() != reflect.Struct || t == timeType {
+	if rt.Kind() != reflect.Struct || rt == timeType {
 		return nil
 	}
+	if path[rt] {
+		return fmt.Errorf("config: recursive type %s is not supported", rt)
+	}
+	path[rt] = true
+	defer delete(path, rt)
 
-	for field := range t.Fields() {
+	for field := range rt.Fields() {
 		if !field.IsExported() {
 			continue
 		}
@@ -69,104 +95,89 @@ func (l *Loader) bindStructEnv(t reflect.Type, prefix string) error {
 
 		switch {
 		case ft.Kind() == reflect.Struct && ft != timeType:
-			if err := l.bindStructEnv(ft, key); err != nil {
-				return err
+			targetField := fieldValue(target, field.Index)
+			if squash {
+				if err := l.collect(ft, derefValue(targetField, ft), dst, key, path); err != nil {
+					return err
+				}
+			} else {
+				child := make(map[string]any)
+				if err := l.collect(ft, derefValue(targetField, ft), child, key, path); err != nil {
+					return err
+				}
+				if len(child) > 0 {
+					dst[name] = child
+				}
 			}
-		case isScalar(ft):
+		default:
 			if key == "" {
 				continue
 			}
-			env := l.EnvName(key)
-			if err := l.v.BindEnv(key, env); err != nil {
-				return fmt.Errorf("bind %s to %s: %w", key, env, err)
-			}
-		case ft.Kind() == reflect.Slice:
-			if key == "" {
+			raw, source := l.lookup(key)
+			if raw == nil {
 				continue
 			}
-			env := os.Getenv(l.EnvName(key))
-			if env == "" {
+			if !source.explicit() && hasValue(fieldValue(target, field.Index)) {
 				continue
 			}
-			// A changed flag wins over the environment, matching the loader's
-			// documented precedence.
-			if spec, ok := l.specs[key]; ok && l.fs.Changed(spec.flag) {
-				continue
-			}
-			values, ok, err := parseSliceEnv(env, isScalar(ft.Elem()))
+			value, err := convertTo(ft, raw)
 			if err != nil {
-				return fmt.Errorf("parse %s: %w", l.EnvName(key), err)
+				if errors.Is(err, errNotApplicable) {
+					continue
+				}
+				return l.valueError(key, source, err)
 			}
-			if ok {
-				l.v.Set(key, values)
-			}
-		case ft.Kind() == reflect.Map && ft.Key().Kind() == reflect.String:
-			if key == "" {
-				continue
-			}
-			env := os.Getenv(l.EnvName(key))
-			if env == "" {
-				continue
-			}
-			if spec, ok := l.specs[key]; ok && l.fs.Changed(spec.flag) {
-				continue
-			}
-			values, ok, err := parseMapEnv(env, isScalar(ft.Elem()))
-			if err != nil {
-				return fmt.Errorf("parse %s: %w", l.EnvName(key), err)
-			}
-			if ok {
-				l.v.Set(key, values)
-			}
+			dst[name] = value
 		}
 	}
 
 	return nil
 }
 
-func parseSliceEnv(value string, scalarElem bool) (any, bool, error) {
-	if strings.HasPrefix(strings.TrimSpace(value), "[") {
-		var values []any
-		if err := json.Unmarshal([]byte(value), &values); err != nil {
-			return nil, false, fmt.Errorf("parse JSON array: %w", err)
+func fieldValue(target reflect.Value, index []int) reflect.Value {
+	if !target.IsValid() {
+		return reflect.Value{}
+	}
+	value := target
+	for _, i := range index {
+		for value.Kind() == reflect.Pointer {
+			if value.IsNil() {
+				return reflect.Value{}
+			}
+			value = value.Elem()
 		}
-		return values, true, nil
+		if value.Kind() != reflect.Struct {
+			return reflect.Value{}
+		}
+		value = value.Field(i)
 	}
-	if !scalarElem {
-		return nil, false, nil
-	}
-	return splitList(value), true, nil
+	return value
 }
 
-func parseMapEnv(value string, scalarVal bool) (any, bool, error) {
-	if strings.HasPrefix(strings.TrimSpace(value), "{") {
-		var values map[string]any
-		if err := json.Unmarshal([]byte(value), &values); err != nil {
-			return nil, false, fmt.Errorf("parse JSON object: %w", err)
+func derefValue(value reflect.Value, elem reflect.Type) reflect.Value {
+	if !value.IsValid() {
+		return reflect.Zero(elem)
+	}
+	for value.Kind() == reflect.Pointer {
+		if value.IsNil() {
+			return reflect.Zero(elem)
 		}
-		return values, true, nil
+		value = value.Elem()
 	}
-	if !scalarVal {
-		return nil, false, nil
-	}
+	return value
+}
 
-	out := make(map[string]string)
-	for pair := range strings.SplitSeq(value, ",") {
-		pair = strings.TrimSpace(pair)
-		if pair == "" {
-			continue
-		}
-		key, val, ok := strings.Cut(pair, "=")
-		key = strings.TrimSpace(key)
-		if !ok || key == "" {
-			return nil, false, fmt.Errorf("expected key=value pairs or a JSON object, got %q", pair)
-		}
-		out[key] = strings.TrimSpace(val)
+func hasValue(value reflect.Value) bool {
+	if !value.IsValid() {
+		return false
 	}
-	if len(out) == 0 {
-		return nil, false, fmt.Errorf("expected key=value pairs or a JSON object, got %q", value)
+	for value.Kind() == reflect.Pointer || value.Kind() == reflect.Interface {
+		if value.IsNil() {
+			return false
+		}
+		value = value.Elem()
 	}
-	return out, true, nil
+	return !value.IsZero()
 }
 
 func mapstructureName(field reflect.StructField) (name string, squash, skip bool) {
@@ -194,15 +205,15 @@ func mapstructureName(field reflect.StructField) (name string, squash, skip bool
 	return name, squash, false
 }
 
-func isScalar(t reflect.Type) bool {
-	switch t.Kind() {
-	case reflect.Bool,
-		reflect.String,
-		reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
-		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64,
-		reflect.Float32, reflect.Float64:
-		return true
-	default:
-		return false
+func stringToWeakSliceHookFunc(sep string) mapstructure.DecodeHookFunc {
+	return func(from reflect.Type, to reflect.Type, data any) (any, error) {
+		if from.Kind() != reflect.String || to.Kind() != reflect.Slice {
+			return data, nil
+		}
+		raw := data.(string)
+		if raw == "" {
+			return []string{}, nil
+		}
+		return strings.Split(raw, sep), nil
 	}
 }

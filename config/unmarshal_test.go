@@ -423,3 +423,139 @@ func TestUnmarshalNilTarget(t *testing.T) {
 		t.Fatalf("Unmarshal error = %v, want nil target error", err)
 	}
 }
+
+func TestUnmarshalRejectsRecursiveTypes(t *testing.T) {
+	isolate(t)
+	l := New("app", WithArgs())
+	if err := l.Load(); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	var cfg recursiveNode
+	err := l.Unmarshal(&cfg)
+	if err == nil || !strings.Contains(err.Error(), "recursive") {
+		t.Fatalf("Unmarshal error = %v, want recursive type error", err)
+	}
+
+	var mutual recursiveA
+	err = l.Unmarshal(&mutual)
+	if err == nil || !strings.Contains(err.Error(), "recursive") {
+		t.Fatalf("Unmarshal error = %v, want mutual recursion error", err)
+	}
+}
+
+type timeConfig struct {
+	Name string    `mapstructure:"name"`
+	When time.Time `mapstructure:"when"`
+}
+
+func TestUnmarshalTime(t *testing.T) {
+	t.Run("registered default", func(t *testing.T) {
+		isolate(t)
+		when := time.Date(2025, 2, 3, 4, 5, 6, 0, time.UTC)
+		cfg := timeConfig{Name: "default", When: when}
+		l := New("app", WithArgs())
+		if err := l.Register(&cfg); err != nil {
+			t.Fatalf("Register: %v", err)
+		}
+		if err := l.Load(); err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+
+		var out timeConfig
+		if err := l.Unmarshal(&out); err != nil {
+			t.Fatalf("Unmarshal: %v", err)
+		}
+		if !out.When.Equal(when) {
+			t.Errorf("When = %v, want %v", out.When, when)
+		}
+	})
+
+	t.Run("caller value is preserved", func(t *testing.T) {
+		isolate(t)
+		cfg := timeConfig{When: time.Time{}}
+		l := New("app", WithArgs())
+		if err := l.Register(&cfg); err != nil {
+			t.Fatalf("Register: %v", err)
+		}
+		if err := l.Load(); err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+
+		caller := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
+		out := timeConfig{When: caller}
+		if err := l.Unmarshal(&out); err != nil {
+			t.Fatalf("Unmarshal: %v", err)
+		}
+		if !out.When.Equal(caller) {
+			t.Errorf("When = %v, want caller value preserved", out.When)
+		}
+	})
+
+	t.Run("environment", func(t *testing.T) {
+		isolate(t)
+		t.Setenv("APP_WHEN", "2025-06-07T08:09:10Z")
+		l := New("app", WithArgs())
+		if err := l.Load(); err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+
+		var out timeConfig
+		if err := l.Unmarshal(&out); err != nil {
+			t.Fatalf("Unmarshal: %v", err)
+		}
+		want, _ := time.Parse(time.RFC3339, "2025-06-07T08:09:10Z")
+		if !out.When.Equal(want) {
+			t.Errorf("When = %v, want %v", out.When, want)
+		}
+	})
+
+	t.Run("config file", func(t *testing.T) {
+		dir := isolate(t)
+		writeConfig(t, dir, "config.toml", "when = \"2025-06-07T08:09:10Z\"\n")
+		l := New("app", WithArgs())
+		if err := l.Load(); err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+
+		var out timeConfig
+		if err := l.Unmarshal(&out); err != nil {
+			t.Fatalf("Unmarshal: %v", err)
+		}
+		want, _ := time.Parse(time.RFC3339, "2025-06-07T08:09:10Z")
+		if !out.When.Equal(want) {
+			t.Errorf("When = %v, want %v", out.When, want)
+		}
+	})
+}
+
+func TestUnmarshalPreservesCallerDefaults(t *testing.T) {
+	isolate(t)
+
+	type defaultsConfig struct {
+		Registered   string `mapstructure:"registered"`
+		Unregistered string `mapstructure:"unregistered"`
+	}
+
+	// A zero struct registers zero defaults.
+	cfg := defaultsConfig{}
+	l := New("app", WithArgs())
+	if err := l.Register(&cfg); err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+
+	if err := l.Load(); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	out := defaultsConfig{Registered: "caller-registered", Unregistered: "caller-unregistered"}
+	if err := l.Unmarshal(&out); err != nil {
+		t.Fatalf("Unmarshal: %v", err)
+	}
+	if out.Registered != "caller-registered" {
+		t.Errorf("Registered = %q, want caller value preserved", out.Registered)
+	}
+	if out.Unregistered != "caller-unregistered" {
+		t.Errorf("Unregistered = %q, want caller value preserved", out.Unregistered)
+	}
+}

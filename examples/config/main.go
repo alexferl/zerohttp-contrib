@@ -23,9 +23,26 @@ func main() {
 		log.Fatal(err)
 	}
 
+	addr, err := loader.GetValue[string]("server.addr")
+	if err != nil {
+		log.Fatal(err)
+	}
+	readTimeout, err := loader.GetValue[time.Duration]("server.read_timeout")
+	if err != nil {
+		log.Fatal(err)
+	}
+	tags, err := loader.GetSlice[string]("service.tags")
+	if err != nil {
+		log.Fatal(err)
+	}
+	labels, err := loader.GetStringMap[string]("service.labels")
+	if err != nil {
+		log.Fatal(err)
+	}
+
 	fmt.Printf("config file:  %s\n", loader.ConfigPath())
-	fmt.Printf("addr:         %s\n", loader.GetValue[string]("server.addr"))
-	fmt.Printf("read timeout: %s\n", loader.GetValue[time.Duration]("server.read_timeout"))
-	fmt.Printf("tags:         %v\n", loader.GetSlice[string]("service.tags"))
-	fmt.Printf("labels:       %v\n", loader.GetStringMap[string]("service.labels"))
+	fmt.Printf("addr:         %s\n", addr)
+	fmt.Printf("read timeout: %s\n", readTimeout)
+	fmt.Printf("tags:         %v\n", tags)
+	fmt.Printf("labels:       %v\n", labels)
 }
