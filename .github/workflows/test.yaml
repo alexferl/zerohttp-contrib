@@ -7,6 +7,9 @@ on:
       - main
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   # Find all module directories to run tests in parallel
   find-modules:
@@ -53,10 +56,12 @@ jobs:
 
       - name: Sanitize module name for artifact
         id: sanitize
+        env:
+          MODULE: ${{ matrix.module }}
         run: |
-          MODULE_NAME="${{ matrix.module }}"
+          MODULE_NAME="$MODULE"
           SANITIZED="${MODULE_NAME//\//-}"
-          echo "name=$SANITIZED" >> $GITHUB_OUTPUT
+          printf 'name=%s\n' "$SANITIZED" >> "$GITHUB_OUTPUT"
 
       - name: Upload coverage artifact
         uses: actions/upload-artifact@v7
