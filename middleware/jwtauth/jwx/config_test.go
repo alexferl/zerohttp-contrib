@@ -3,6 +3,7 @@ package jwtauth
 import (
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/lestrrat-go/jwx/v3/jwa"
 	"github.com/lestrrat-go/jwx/v3/jwk"
@@ -16,6 +17,7 @@ func TestDefaultConfig(t *testing.T) {
 	zhtest.AssertEqual(t, jwa.HS256(), cfg.Algorithm)
 	zhtest.AssertTrue(t, cfg.ValidateExpiration)
 	zhtest.AssertTrue(t, cfg.ValidateNotBefore)
+	zhtest.AssertEqual(t, 7*24*time.Hour, cfg.RevocationTTL)
 	zhtest.AssertNotNil(t, cfg.TokenKeyFunc)
 	zhtest.AssertNotNil(t, cfg.KeySelector)
 	zhtest.AssertNil(t, cfg.KeySet)

@@ -2,6 +2,7 @@ package jwtauth
 
 import (
 	"context"
+	"strconv"
 	"testing"
 	"time"
 
@@ -462,9 +463,10 @@ func TestCalculateTTL(t *testing.T) {
 	keySet := createTestKeySet(t)
 	store := createTestStorage()
 	cfg := Config{
-		KeySet:    keySet,
-		Algorithm: jwa.HS256(),
-		Storage:   store,
+		KeySet:        keySet,
+		Algorithm:     jwa.HS256(),
+		Storage:       store,
+		RevocationTTL: time.Hour,
 	}
 	tokenStore := NewTokenStore(cfg)
 
@@ -504,12 +506,12 @@ func TestCalculateTTL(t *testing.T) {
 		zhtest.AssertEqual(t, time.Duration(0), ttl)
 	})
 
-	t.Run("calculateTTL with no exp", func(t *testing.T) {
+	t.Run("calculateTTL with no exp uses the revocation fallback", func(t *testing.T) {
 		claims := map[string]any{
 			"sub": "user123",
 		}
 		ttl := tokenStore.calculateTTL(claims)
-		zhtest.AssertEqual(t, time.Duration(0), ttl)
+		zhtest.AssertEqual(t, time.Hour, ttl)
 	})
 }
 
@@ -526,6 +528,37 @@ func TestNormalizeClaims(t *testing.T) {
 		zhtest.AssertNoError(t, err)
 		zhtest.AssertNotNil(t, result)
 		zhtest.AssertEmpty(t, result)
+	})
+
+	t.Run("HS256Claims", func(t *testing.T) {
+		claims := jwtauth.HS256Claims{"sub": "user123"}
+		result, err := normalizeClaims(claims)
+		zhtest.AssertNoError(t, err)
+		zhtest.AssertDeepEqual(t, map[string]any(claims), result)
+	})
+
+	t.Run("custom string-keyed map", func(t *testing.T) {
+		type customClaims map[string]any
+		claims := customClaims{"sub": "user123", "roles": []string{"admin"}}
+		result, err := normalizeClaims(claims)
+		zhtest.AssertNoError(t, err)
+		zhtest.AssertDeepEqual(t, map[string]any(claims), result)
+	})
+
+	t.Run("nil map", func(t *testing.T) {
+		var claims map[string]any
+		result, err := normalizeClaims(claims)
+		zhtest.AssertNoError(t, err)
+		zhtest.AssertNotNil(t, result)
+		zhtest.AssertEmpty(t, result)
+	})
+
+	t.Run("returns a copy", func(t *testing.T) {
+		claims := map[string]any{"sub": "user123"}
+		result, err := normalizeClaims(claims)
+		zhtest.AssertNoError(t, err)
+		result["sub"] = "other"
+		zhtest.AssertEqual(t, "user123", claims["sub"])
 	})
 
 	t.Run("unsupported type", func(t *testing.T) {
@@ -719,5 +752,209 @@ func TestTokenStore_ValidateTimes(t *testing.T) {
 		token := sign(t, time.Now().Add(2*time.Hour), time.Now().Add(time.Hour))
 		_, err := newStore(false, true).Validate(ctx, token)
 		zhtest.AssertNoError(t, err)
+	})
+}
+
+func TestTokenStore_ValidateRequiresExpiration(t *testing.T) {
+	keySet := createTestKeySet(t)
+	key, ok := keySet.Key(0)
+	zhtest.AssertTrue(t, ok)
+
+	sign := func(t *testing.T, builder *jwt.Builder) string {
+		t.Helper()
+		tok, err := builder.Build()
+		zhtest.AssertNoError(t, err)
+		signed, err := jwt.Sign(tok, jwt.WithKey(jwa.HS256(), key))
+		zhtest.AssertNoError(t, err)
+		return string(signed)
+	}
+
+	ctx := context.Background()
+
+	t.Run("missing exp rejected by default", func(t *testing.T) {
+		token := sign(t, jwt.NewBuilder().Subject("user123"))
+		store := NewTokenStore(Config{
+			KeySet:  keySet,
+			Storage: createTestStorage(),
+		})
+		_, err := store.Validate(ctx, token)
+		zhtest.AssertErrorIs(t, err, errMissingExpiration)
+	})
+
+	t.Run("missing exp accepted when expiration validation is disabled", func(t *testing.T) {
+		token := sign(t, jwt.NewBuilder().Subject("user123"))
+		store := NewTokenStore(Config{
+			KeySet:                      keySet,
+			Storage:                     createTestStorage(),
+			DisableExpirationValidation: true,
+		})
+		_, err := store.Validate(ctx, token)
+		zhtest.AssertNoError(t, err)
+	})
+}
+
+func TestTokenStore_ValidateRequiredClaims(t *testing.T) {
+	keySet := createTestKeySet(t)
+	store := NewTokenStore(Config{
+		KeySet:         keySet,
+		Storage:        createTestStorage(),
+		RequiredClaims: []string{"sub", "iss"},
+	})
+	ctx := context.Background()
+
+	t.Run("all required claims present", func(t *testing.T) {
+		token, err := store.Generate(ctx, map[string]any{
+			"sub": "user123",
+			"iss": "test-issuer",
+		}, jwtauth.AccessToken, 15*time.Minute)
+		zhtest.AssertNoError(t, err)
+
+		claims, err := store.Validate(ctx, token)
+		zhtest.AssertNoError(t, err)
+		m, ok := claims.(map[string]any)
+		zhtest.AssertTrue(t, ok)
+		zhtest.AssertEqual(t, "test-issuer", m["iss"])
+	})
+
+	t.Run("missing required claim rejected", func(t *testing.T) {
+		token, err := store.Generate(ctx, map[string]any{
+			"sub": "user123",
+		}, jwtauth.AccessToken, 15*time.Minute)
+		zhtest.AssertNoError(t, err)
+
+		_, err = store.Validate(ctx, token)
+		zhtest.AssertErrorIs(t, err, errMissingRequiredClaim)
+		zhtest.AssertContains(t, err.Error(), "iss")
+	})
+}
+
+func TestTokenStore_GenerateExpiration(t *testing.T) {
+	keySet := createTestKeySet(t)
+	store := NewTokenStore(Config{
+		KeySet:  keySet,
+		Storage: createTestStorage(),
+	})
+	ctx := context.Background()
+
+	t.Run("ttl adds exp", func(t *testing.T) {
+		token, err := store.Generate(ctx, map[string]any{"sub": "user123"}, jwtauth.AccessToken, time.Hour)
+		zhtest.AssertNoError(t, err)
+		_, err = store.Validate(ctx, token)
+		zhtest.AssertNoError(t, err)
+	})
+
+	t.Run("exp claim is preserved without ttl", func(t *testing.T) {
+		exp := time.Now().Add(time.Hour)
+		token, err := store.Generate(ctx, map[string]any{
+			"sub": "user123",
+			"exp": exp,
+		}, jwtauth.AccessToken, 0)
+		zhtest.AssertNoError(t, err)
+
+		claims, err := store.Validate(ctx, token)
+		zhtest.AssertNoError(t, err)
+		m, ok := claims.(map[string]any)
+		zhtest.AssertTrue(t, ok)
+		zhtest.AssertEqual(t, exp.Unix(), m["exp"])
+	})
+
+	t.Run("no exp and no ttl is rejected", func(t *testing.T) {
+		_, err := store.Generate(ctx, map[string]any{"sub": "user123"}, jwtauth.AccessToken, 0)
+		zhtest.AssertErrorIs(t, err, errMissingExpiration)
+	})
+
+	t.Run("invalid exp claim is rejected", func(t *testing.T) {
+		_, err := store.Generate(ctx, map[string]any{
+			"sub": "user123",
+			"exp": "not-a-time",
+		}, jwtauth.AccessToken, 0)
+		zhtest.AssertError(t, err)
+	})
+}
+
+func TestTokenStore_GenerateNormalizesCoreClaims(t *testing.T) {
+	keySet := createTestKeySet(t)
+	store := NewTokenStore(Config{
+		KeySet:  keySet,
+		Storage: createTestStorage(),
+	})
+	ctx := context.Background()
+
+	t.Run("HS256Claims", func(t *testing.T) {
+		token, err := store.Generate(ctx, jwtauth.HS256Claims{
+			"sub":  "user123",
+			"role": "admin",
+		}, jwtauth.AccessToken, time.Hour)
+		zhtest.AssertNoError(t, err)
+
+		claims, err := store.Validate(ctx, token)
+		zhtest.AssertNoError(t, err)
+		m, ok := claims.(map[string]any)
+		zhtest.AssertTrue(t, ok)
+		zhtest.AssertEqual(t, "admin", m["role"])
+	})
+
+	t.Run("custom string-keyed map", func(t *testing.T) {
+		type customClaims map[string]any
+		token, err := store.Generate(ctx, customClaims{
+			"sub":  "user123",
+			"role": "admin",
+		}, jwtauth.AccessToken, time.Hour)
+		zhtest.AssertNoError(t, err)
+
+		claims, err := store.Validate(ctx, token)
+		zhtest.AssertNoError(t, err)
+		m, ok := claims.(map[string]any)
+		zhtest.AssertTrue(t, ok)
+		zhtest.AssertEqual(t, "admin", m["role"])
+	})
+}
+
+func TestTokenStore_RevokeTTL(t *testing.T) {
+	keySet := createTestKeySet(t)
+	backend := newAtomicTestStorage()
+	store := NewTokenStore(Config{
+		KeySet:        keySet,
+		Storage:       backend,
+		RevocationTTL: time.Hour,
+	})
+	ctx := context.Background()
+
+	t.Run("claims without exp use the configured TTL", func(t *testing.T) {
+		claims := map[string]any{
+			"sub": "user-no-exp",
+			"sid": "session-no-exp",
+		}
+		zhtest.AssertNoError(t, store.Revoke(ctx, claims))
+		zhtest.AssertEqual(t, time.Hour, backend.ttls["jwt:session:session-no-exp"])
+		zhtest.AssertEqual(t, time.Hour, backend.ttls["jwt:token:user-no-exp:session-no-exp"])
+	})
+
+	t.Run("claims with exp use the remaining lifetime", func(t *testing.T) {
+		claims := map[string]any{
+			"sub": "user-exp",
+			"exp": time.Now().Add(30 * time.Minute).Unix(),
+		}
+		zhtest.AssertNoError(t, store.Revoke(ctx, claims))
+		ttl := backend.ttls["jwt:token:user-exp:"+strconv.FormatInt(claims["exp"].(int64), 10)]
+		zhtest.AssertTrue(t, ttl > 29*time.Minute && ttl <= 30*time.Minute)
+	})
+
+	t.Run("expired claims are not stored", func(t *testing.T) {
+		before := len(backend.data)
+		claims := map[string]any{
+			"sub": "user-expired",
+			"exp": time.Now().Add(-time.Hour).Unix(),
+		}
+		zhtest.AssertNoError(t, store.Revoke(ctx, claims))
+		zhtest.AssertEqual(t, before, len(backend.data))
+	})
+
+	t.Run("default fallback is bounded", func(t *testing.T) {
+		defaultStore := NewTokenStore(Config{
+			KeySet:  keySet,
+			Storage: backend,
+		})
+		zhtest.AssertEqual(t, 7*24*time.Hour, defaultStore.config.RevocationTTL)
 	})
 }
