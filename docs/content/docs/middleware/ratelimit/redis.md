@@ -49,13 +49,20 @@ app.Use(zratelimit.New(zratelimit.Config{
 | `Window` | `1m` | Window duration. |
 | `Rate` | `100` | Requests allowed per window. |
 | `KeyPrefix` | `ratelimit:` | Prefix for Redis keys. |
+| `FailOpen` | `false` | Allow requests when Redis or a Lua script fails. When false, a failed check denies the request. |
 
 Keep `Algorithm`, `Window`, and `Rate` consistent between the store and the
 middleware config: the store uses them to evaluate the Lua scripts that update
 each key.
 
 The Redis store uses Lua scripts so check and record are atomic. Keys expire
-automatically after their window elapses.
+when their window or bucket is no longer needed, and the token bucket refresh
+keeps the key alive until the bucket can refill fully.
+
+Redis errors follow `FailOpen`: with the default `false` the check is denied,
+keeping the limit enforced during a Redis outage. Set `FailOpen: true` to admit
+requests instead. A failed check reports zero remaining requests and a reset
+one window away because the stored state is unknown.
 
 ## Reference
 
