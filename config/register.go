@@ -9,7 +9,7 @@ import (
 
 var durationType = reflect.TypeFor[time.Duration]()
 
-// Register creates flags and viper defaults for supported scalar and
+// Register creates flags and defaults for supported scalar and
 // collection fields. Scalar kinds are string, bool, signed and unsigned
 // integers, floats, and durations. Flag slices are []string, []bool, []int,
 // []int32, []int64, []uint, []float32, []float64, and []time.Duration. Flag
@@ -23,6 +23,8 @@ var durationType = reflect.TypeFor[time.Duration]()
 // `usage:"..."` for the flag description. A skipped supported field still
 // contributes its default. On a nested struct, `flag:"-"` skips flags for the
 // whole subtree. Nil pointers are traversed using zero values.
+//
+// Recursive struct types cannot be enumerated and are rejected with an error.
 //
 // Register is optional. Explicit String, Bool, and related registrations can be
 // mixed with it, and an explicitly registered key wins.
@@ -44,10 +46,16 @@ func (l *Loader) Register(target any) error {
 		return fmt.Errorf("config: register target must be a struct, got %s", rt.Kind())
 	}
 
-	return l.registerStruct(rt, rv, "", true)
+	return l.registerStruct(rt, rv, "", true, make(map[reflect.Type]bool))
 }
 
-func (l *Loader) registerStruct(rt reflect.Type, rv reflect.Value, prefix string, registerFlags bool) error {
+func (l *Loader) registerStruct(rt reflect.Type, rv reflect.Value, prefix string, registerFlags bool, path map[reflect.Type]bool) error {
+	if path[rt] {
+		return fmt.Errorf("config: recursive type %s is not supported", rt)
+	}
+	path[rt] = true
+	defer delete(path, rt)
+
 	for field := range rt.Fields() {
 		if !field.IsExported() {
 			continue
@@ -75,7 +83,7 @@ func (l *Loader) registerStruct(rt reflect.Type, rv reflect.Value, prefix string
 
 		switch {
 		case ft.Kind() == reflect.Struct && ft != timeType:
-			if err := l.registerStruct(ft, fv, key, allowFlags); err != nil {
+			if err := l.registerStruct(ft, fv, key, allowFlags, path); err != nil {
 				return err
 			}
 		default:
@@ -120,10 +128,11 @@ func derefTypeValue(t reflect.Type, v reflect.Value) (reflect.Type, reflect.Valu
 }
 
 func (l *Loader) registerField(field reflect.StructField, fv reflect.Value, key string, registerFlag bool) error {
-	if key == "" {
+	if key == "" || !fv.IsValid() {
 		return nil
 	}
 	flag, usage, skip := fieldFlag(field, key)
+	key = normalizeKey(key)
 	if _, ok := l.specs[key]; ok {
 		return nil
 	}
@@ -136,83 +145,16 @@ func (l *Loader) registerField(field reflect.StructField, fv reflect.Value, key 
 	}
 
 	switch fv.Kind() {
-	case reflect.String:
-		l.Value(flag, key, fv.String(), usage)
-	case reflect.Bool:
-		l.Value(flag, key, fv.Bool(), usage)
-	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32:
-		l.Value(flag, key, int(fv.Int()), usage)
-	case reflect.Int64:
-		if fv.Type() == durationType {
-			l.Value(flag, key, time.Duration(fv.Int()), usage)
-		} else {
-			l.Value(flag, key, fv.Int(), usage)
-		}
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32:
-		l.Value(flag, key, uint(fv.Uint()), usage)
-	case reflect.Uint64:
-		l.Value(flag, key, fv.Uint(), usage)
-	case reflect.Float32, reflect.Float64:
-		l.Value(flag, key, fv.Float(), usage)
+	case reflect.String, reflect.Bool,
+		reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64,
+		reflect.Float32, reflect.Float64:
+		l.registerScalar(flag, key, fv.Interface(), usage, fv.Type())
 	case reflect.Slice:
 		elem := fv.Type().Elem()
 		switch elem.Kind() {
-		case reflect.String:
-			values := make([]string, fv.Len())
-			for i := range values {
-				values[i] = fv.Index(i).String()
-			}
-			l.Slice(flag, key, values, usage)
-		case reflect.Bool:
-			values := make([]bool, fv.Len())
-			for i := range values {
-				values[i] = fv.Index(i).Bool()
-			}
-			l.Slice(flag, key, values, usage)
-		case reflect.Int:
-			values := make([]int, fv.Len())
-			for i := range values {
-				values[i] = int(fv.Index(i).Int())
-			}
-			l.Slice(flag, key, values, usage)
-		case reflect.Int32:
-			values := make([]int32, fv.Len())
-			for i := range values {
-				values[i] = int32(fv.Index(i).Int())
-			}
-			l.Slice(flag, key, values, usage)
-		case reflect.Int64:
-			if elem == durationType {
-				values := make([]time.Duration, fv.Len())
-				for i := range values {
-					values[i] = time.Duration(fv.Index(i).Int())
-				}
-				l.Slice(flag, key, values, usage)
-			} else {
-				values := make([]int64, fv.Len())
-				for i := range values {
-					values[i] = fv.Index(i).Int()
-				}
-				l.Slice(flag, key, values, usage)
-			}
-		case reflect.Uint:
-			values := make([]uint, fv.Len())
-			for i := range values {
-				values[i] = uint(fv.Index(i).Uint())
-			}
-			l.Slice(flag, key, values, usage)
-		case reflect.Float32:
-			values := make([]float32, fv.Len())
-			for i := range values {
-				values[i] = float32(fv.Index(i).Float())
-			}
-			l.Slice(flag, key, values, usage)
-		case reflect.Float64:
-			values := make([]float64, fv.Len())
-			for i := range values {
-				values[i] = fv.Index(i).Float()
-			}
-			l.Slice(flag, key, values, usage)
+		case reflect.String, reflect.Bool, reflect.Int, reflect.Int32, reflect.Int64, reflect.Uint, reflect.Float32, reflect.Float64:
+			l.registerSlice(flag, key, fv.Interface(), usage, fv.Type())
 		default:
 			l.setDefault(key, fv)
 		}
@@ -223,32 +165,16 @@ func (l *Loader) registerField(field reflect.StructField, fv reflect.Value, key 
 		}
 		elem := fv.Type().Elem()
 		switch elem.Kind() {
-		case reflect.String:
-			values := make(map[string]string, fv.Len())
-			for _, name := range fv.MapKeys() {
-				values[name.String()] = fv.MapIndex(name).String()
-			}
-			l.StringMap(flag, key, values, usage)
-		case reflect.Int:
-			values := make(map[string]int, fv.Len())
-			for _, name := range fv.MapKeys() {
-				values[name.String()] = int(fv.MapIndex(name).Int())
-			}
-			l.StringMap(flag, key, values, usage)
-		case reflect.Int64:
-			if elem == durationType {
-				l.setDefault(key, fv)
-				return nil
-			}
-			values := make(map[string]int64, fv.Len())
-			for _, name := range fv.MapKeys() {
-				values[name.String()] = fv.MapIndex(name).Int()
-			}
-			l.StringMap(flag, key, values, usage)
+		case reflect.String, reflect.Int, reflect.Int64:
+			l.registerMap(flag, key, fv.Interface(), usage, fv.Type())
 		default:
 			l.setDefault(key, fv)
 		}
-	case reflect.Array:
+	case reflect.Struct:
+		if fv.Type() == timeType {
+			l.setDefault(key, fv)
+		}
+	default:
 		l.setDefault(key, fv)
 	}
 
@@ -256,7 +182,8 @@ func (l *Loader) registerField(field reflect.StructField, fv reflect.Value, key 
 }
 
 // setDefault records a value for a field that has no flag, either through
-// flag:"-" or a skipped parent struct.
+// flag:"-" or a skipped parent struct. A zero time.Time is not registered so it
+// cannot overwrite a value supplied by the caller.
 func (l *Loader) setDefault(key string, fv reflect.Value) {
 	switch fv.Kind() {
 	case reflect.String:
@@ -291,6 +218,10 @@ func (l *Loader) setDefault(key string, fv reflect.Value) {
 		}
 	case reflect.Map:
 		if fv.CanInterface() && !fv.IsNil() {
+			l.v.SetDefault(key, fv.Interface())
+		}
+	case reflect.Struct:
+		if fv.Type() == timeType && !fv.IsZero() && fv.CanInterface() {
 			l.v.SetDefault(key, fv.Interface())
 		}
 	case reflect.Array:

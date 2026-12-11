@@ -196,7 +196,7 @@ func TestRegisterScalarKinds(t *testing.T) {
 	if got := l.GetDuration("duration"); got != 3*time.Second {
 		t.Errorf("duration = %v, want 3s", got)
 	}
-	if got := l.GetStringSlice("list"); len(got) != 2 || got[0] != "a" || got[1] != "b" {
+	if got := mustGetStringSlice(t, l, "list"); len(got) != 2 || got[0] != "a" || got[1] != "b" {
 		t.Errorf("list = %v, want [a b]", got)
 	}
 
@@ -514,10 +514,10 @@ func TestRegisterCollections(t *testing.T) {
 		t.Errorf("ByID = %v, Array = %v", out.ByID, out.Array)
 	}
 
-	if got := l.GetSlice[int]("ints"); len(got) != 2 || got[0] != 1 || got[1] != 2 {
+	if got := mustGetSlice[int](t, l, "ints"); len(got) != 2 || got[0] != 1 || got[1] != 2 {
 		t.Errorf("GetSlice(ints) = %v", got)
 	}
-	if got := l.GetStringMap[time.Duration]("waits"); got["fast"] != time.Second {
+	if got := mustGetStringMap[time.Duration](t, l, "waits"); got["fast"] != time.Second {
 		t.Errorf("GetStringMap(waits) = %v", got)
 	}
 }
@@ -532,5 +532,34 @@ func TestRegisterRejectsNonStruct(t *testing.T) {
 	}
 	if err := l.Register(nil); err == nil {
 		t.Fatal("Register(nil) succeeded")
+	}
+}
+
+type recursiveNode struct {
+	Name  string         `mapstructure:"name"`
+	Child *recursiveNode `mapstructure:"child"`
+}
+
+type recursiveA struct {
+	B *recursiveB `mapstructure:"b"`
+}
+
+type recursiveB struct {
+	A *recursiveA `mapstructure:"a"`
+}
+
+func TestRegisterRejectsRecursiveTypes(t *testing.T) {
+	isolate(t)
+
+	l := New("app", WithArgs())
+	err := l.Register(&recursiveNode{})
+	if err == nil || !strings.Contains(err.Error(), "recursive") {
+		t.Fatalf("Register error = %v, want recursive type error", err)
+	}
+
+	l = New("app", WithArgs())
+	err = l.Register(&recursiveA{})
+	if err == nil || !strings.Contains(err.Error(), "recursive") {
+		t.Fatalf("Register error = %v, want mutual recursion error", err)
 	}
 }
