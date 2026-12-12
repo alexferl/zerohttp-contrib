@@ -4,12 +4,12 @@
 
 Optional extensions and middleware adapters for [zerohttp](https://github.com/zerohttp-dev/zerohttp). Each leaf is a standalone Go module, so you import only what you need.
 
-Documentation lives at [zerohttp.dev](https://zerohttp.dev). The configuration loader moved to the separate [`zerohttp-dev/config`](https://github.com/zerohttp-dev/config) repository as `go.zerohttp.dev/config/v2`.
+Documentation lives at [zerohttp-dev.github.io/contrib](https://zerohttp-dev.github.io/contrib/), and will move to [zerohttp.dev](https://zerohttp.dev) when the site is deployed. The configuration loader moved to the separate [`zerohttp-dev/config`](https://github.com/zerohttp-dev/config) repository as `go.zerohttp.dev/config/v2`.
 
 ## Installation
 
 ```bash
-go get go.zerohttp.dev/contrib/<category>/<name>/v2
+go get go.zerohttp.dev/contrib/<module-path>/v2
 ```
 
 For example:
