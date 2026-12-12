@@ -22,8 +22,7 @@ updates:
     groups:
       zerohttp:
         patterns:
-          - "go.zerohttp.dev/zerohttp*"
-          - "go.zerohttp.dev/contrib*"
+          - "go.zerohttp.dev/**"
         group-by: dependency-name
 
   - package-ecosystem: github-actions

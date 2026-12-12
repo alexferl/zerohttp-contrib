@@ -66,13 +66,18 @@ endif
 # The core module is not published yet, so build against a local checkout.
 # A workspace alone does not satisfy versioned requirements for modules that
 # have external dependencies, hence the explicit versioned replaces.
+#
+# This target is temporary scaffolding. Once go.zerohttp.dev/zerohttp/v2 and
+# the contrib leaves are published, delete it, ZEROHTTP_DIR, and the replace
+# edits, and rely on normal module resolution.
 workspace:
 	rm -f go.work go.work.sum
 	go work init
 	@for m in $(ALL_MODULE_DIRS); do go work use ./$$m; done
 	@if [ -d "$(ZEROHTTP_DIR)" ]; then \
+		core_module=$$(awk '$$1 == "module" { print $$2; exit }' "$(ZEROHTTP_DIR)/go.mod"); \
 		go work use "$(ZEROHTTP_DIR)"; \
-		go work edit -replace=go.zerohttp.dev/zerohttp/v2@v2.0.0="$(ZEROHTTP_DIR)"; \
+		go work edit -replace="$$core_module@v2.0.0=$(ZEROHTTP_DIR)"; \
 	else \
 		echo "warning: no zerohttp checkout at $(ZEROHTTP_DIR); builds will fail until core v2 is published"; \
 	fi

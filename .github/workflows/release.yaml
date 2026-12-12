@@ -42,6 +42,7 @@ jobs:
         env:
           INPUT_TAG: ${{ inputs.tag }}
         run: |
+          set -euo pipefail
           if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
             tag="$INPUT_TAG"
           else
@@ -55,15 +56,35 @@ jobs:
             exit 1
           fi
 
-          if [[ ! "$version" =~ ^v2\.[0-9]+\.[0-9]+($|[.-]) ]]; then
-            echo "::error::Tag $tag must end in a v2 semantic version"
+          if [[ ! "$version" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Tag $tag must end in a v<major>.<minor>.<patch> semantic version"
+            exit 1
+          fi
+          tag_major="${BASH_REMATCH[1]}"
+
+          declared=$(awk '$1 == "module" { print $2; exit }' "$module/go.mod")
+          if [[ -z "$declared" ]]; then
+            echo "::error::$module/go.mod has no module directive"
             exit 1
           fi
 
-          expected="module go.zerohttp.dev/contrib/$module/v2"
-          actual="$(head -n 1 "$module/go.mod")"
-          if [[ "$actual" != "$expected" ]]; then
-            echo "::error::$module/go.mod declares '$actual', expected '$expected'"
+          # The declared module path must end with the tagged directory,
+          # optionally followed by a major-version suffix.
+          escaped=$(printf '%s' "$module" | sed 's/[.[\*^$()+?{|]/\\&/g')
+          if [[ ! "$declared" =~ (^|/)${escaped}(/v([0-9]+))?$ ]]; then
+            echo "::error::$module/go.mod declares '$declared', which does not match the tagged directory"
+            exit 1
+          fi
+
+          declared_suffix="${BASH_REMATCH[2]}"
+          declared_major="${BASH_REMATCH[3]}"
+          if [[ -n "$declared_suffix" ]]; then
+            if [[ "$tag_major" != "$declared_major" ]]; then
+              echo "::error::Tag $tag has major v$tag_major, but $declared requires v$declared_major"
+              exit 1
+            fi
+          elif [[ "$tag_major" != "0" && "$tag_major" != "1" ]]; then
+            echo "::error::Tag $tag has major v$tag_major, but $declared has no /vN suffix"
             exit 1
           fi
 
