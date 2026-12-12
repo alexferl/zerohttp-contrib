@@ -30,5 +30,5 @@ func main() {
 		return zh.R.JSON(w, http.StatusInternalServerError, map[string]string{"error": "Oops"})
 	}))
 
-	log.Fatal(app.Start())
+	log.Fatal(app.Start(ctx))
 }

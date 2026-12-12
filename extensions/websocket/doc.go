@@ -8,6 +8,8 @@
 //   - Bidirectional message support
 //   - Concurrent connection handling
 //   - Configurable read/write buffer sizes
+//   - Context-aware reads and writes with deadline and cancellation support
+//   - Portable close errors (websocket.CloseError)
 //
 // Installation:
 //

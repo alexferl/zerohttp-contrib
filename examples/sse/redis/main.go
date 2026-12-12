@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"net/http"
@@ -48,7 +49,7 @@ func main() {
 	}
 
 	app := zh.New(zh.Config{
-		Server: server,
+		HTTP: zh.HTTPConfig{Server: server},
 		Metrics: metrics.Config{
 			Enabled:  new(true),
 			Registry: registry,
@@ -117,5 +118,5 @@ func main() {
 		return err
 	}))
 
-	log.Fatal(app.Start())
+	log.Fatal(app.Start(context.Background()))
 }

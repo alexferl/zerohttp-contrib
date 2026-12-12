@@ -172,6 +172,48 @@ func TestTracer_Start_LinksTraceparent(t *testing.T) {
 	zhtest.AssertTrue(t, spans[0].SpanContext.IsSampled())
 }
 
+func TestTracer_Start_KeepsActiveSpanAsParent(t *testing.T) {
+	exporter := tracetest.NewInMemoryExporter()
+	provider := sdktrace.NewTracerProvider(
+		sdktrace.WithSyncer(exporter),
+	)
+	tracer := New(provider.Tracer("test"))
+
+	tc := trace.TraceContext{
+		TraceID: "4bf92f3577b34da6a3ce929d0e0e4736",
+		SpanID:  "00f067aa0ba902b7",
+		Flags:   1,
+	}
+	ctx := trace.ContextWithTraceContext(context.Background(), tc)
+
+	parentCtx, parent := tracer.Start(ctx, "parent")
+	_, child := tracer.Start(parentCtx, "child")
+	child.End()
+	parent.End()
+
+	var parentSpan, childSpan tracetest.SpanStub
+	for _, span := range exporter.GetSpans() {
+		switch span.Name {
+		case "parent":
+			parentSpan = span
+		case "child":
+			childSpan = span
+		}
+	}
+	zhtest.AssertNotNil(t, parentSpan)
+	zhtest.AssertNotNil(t, childSpan)
+
+	// The parent still joins the caller's trace.
+	zhtest.AssertEqual(t, tc.TraceID, parentSpan.SpanContext.TraceID().String())
+	zhtest.AssertTrue(t, parentSpan.Parent.IsRemote())
+
+	// The child must stay parented to the active span, not to the incoming
+	// caller's span context.
+	zhtest.AssertEqual(t, tc.TraceID, childSpan.SpanContext.TraceID().String())
+	zhtest.AssertFalse(t, childSpan.Parent.IsRemote())
+	zhtest.AssertEqual(t, parentSpan.SpanContext.SpanID(), childSpan.Parent.SpanID())
+}
+
 func TestTracer_Start_IgnoresInvalidTraceContext(t *testing.T) {
 	exporter := tracetest.NewInMemoryExporter()
 	provider := sdktrace.NewTracerProvider(

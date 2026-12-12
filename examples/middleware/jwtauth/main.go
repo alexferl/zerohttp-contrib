@@ -81,7 +81,7 @@ func main() {
 
 	app.GET("/api/profile", zh.HandlerFunc(profileHandler))
 
-	log.Fatal(app.Start())
+	log.Fatal(app.Start(context.Background()))
 }
 
 func loginHandler(cfg zjwtauth.Config) zh.HandlerFunc {
