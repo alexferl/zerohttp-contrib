@@ -18,6 +18,10 @@ runs:
         path: .zerohttp
 
     - name: Create workspace
+      # Temporary scaffolding: these replaces stand in for unpublished
+      # zerohttp v2 modules. Once go.zerohttp.dev/zerohttp/v2 and the contrib
+      # leaves resolve from the module proxy, remove the checkouts and the
+      # replace edits.
       shell: bash
       run: |
         go work init
@@ -26,8 +30,9 @@ runs:
           go work use "$(dirname "$modfile")"
         done < <(find . -mindepth 2 -name go.mod -not -path './.zerohttp/*' -print0)
 
+        core_module=$(awk '$1 == "module" { print $2; exit }' .zerohttp/go.mod)
         go work use .zerohttp
-        go work edit -replace=go.zerohttp.dev/zerohttp/v2@v2.0.0=./.zerohttp
+        go work edit -replace="${core_module}@v2.0.0=./.zerohttp"
 
         while IFS= read -r -d '' modfile; do
           modpath=$(awk '$1 == "module" { print $2; exit }' "$modfile")
