@@ -18,10 +18,10 @@ func main() {
 	}
 
 	// Create zerohttp server with WebSocket support
-	// Disable default middlewares to avoid CSP blocking inline styles/scripts in the demo
+	// Disable built-in middlewares to avoid CSP blocking inline styles/scripts in the demo
 	app := zh.New(
 		zh.Config{
-			DisableDefaultMiddlewares: true,
+			DisableBuiltinMiddlewares: true,
 			Extensions: zh.ExtensionsConfig{
 				WebSocketUpgrader: zcws.NewUpgrader(gupgrader),
 			},
@@ -52,7 +52,7 @@ func main() {
 		log.Printf("WebSocket client connected: %s", clientAddr)
 
 		for {
-			mt, msg, err := ws.ReadMessage()
+			mt, msg, err := ws.ReadMessage(r.Context())
 			if err != nil {
 				log.Printf("WebSocket client disconnected: %s (%v)", clientAddr, err)
 				break
@@ -61,7 +61,7 @@ func main() {
 			log.Printf("Received from %s: %s", clientAddr, string(msg))
 
 			response := fmt.Appendf(nil, "Echo: %s", msg)
-			if err := ws.WriteMessage(mt, response); err != nil {
+			if err := ws.WriteMessage(r.Context(), mt, response); err != nil {
 				log.Printf("Write error: %v", err)
 				break
 			}

@@ -25,14 +25,11 @@ func main() {
 		log.Fatalf("Failed to connect to Redis: %v\nMake sure Redis is running: docker run -d --name redis -p 6379:6379 redis:7-alpine", err)
 	}
 
-	// Create Redis-backed rate limit store using the contrib package
+	// Create Redis-backed rate limit store using the contrib package. The
+	// middleware passes its Limit to the store on every request.
 	rate := 10
 	window := time.Minute
-	store := redisratelimit.New(client, redisratelimit.Config{
-		Algorithm: zratelimit.SlidingWindow,
-		Window:    window,
-		Rate:      rate,
-	})
+	store := redisratelimit.New(client)
 
 	// Configure the server with Redis store
 	app := zh.New()
@@ -40,6 +37,7 @@ func main() {
 		Store:          store,
 		Rate:           rate,
 		Window:         window,
+		Algorithm:      zratelimit.SlidingWindow,
 		IncludeHeaders: new(true),
 	}))
 
@@ -56,5 +54,5 @@ func main() {
 		})
 	}))
 
-	log.Fatal(app.Start())
+	log.Fatal(app.Start(context.Background()))
 }
