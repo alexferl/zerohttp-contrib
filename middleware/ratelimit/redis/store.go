@@ -25,7 +25,7 @@ type Client interface {
 	Expire(ctx context.Context, key string, expiration time.Duration) *redis.BoolCmd
 	Incr(ctx context.Context, key string) *redis.IntCmd
 	ExpireNX(ctx context.Context, key string, expiration time.Duration) *redis.BoolCmd
-	Eval(ctx context.Context, script string, keys []string, args ...interface{}) *redis.Cmd
+	Eval(ctx context.Context, script string, keys []string, args ...any) *redis.Cmd
 	Close() error
 }
 
@@ -126,51 +126,28 @@ return {1, rate - count - 1, reset}
 
 // Config configures the Store.
 type Config struct {
-	// Algorithm is the rate limiting algorithm to use.
-	// Default: TokenBucket
-	Algorithm zratelimit.Algorithm
-
-	// Window is the time window for rate limiting.
-	// Default: 1 minute
-	Window time.Duration
-
-	// Rate is the maximum number of requests allowed in the window.
-	// Default: 100
-	Rate int
-
 	// KeyPrefix is the prefix for Redis keys.
 	// Default: "ratelimit:"
 	KeyPrefix string
-
-	// FailOpen allows requests when Redis or the Lua script fails.
-	// When false, a failed check denies the request and enforces the limit.
-	// Use fail-open to preserve availability during Redis outages, or
-	// fail-closed to keep rate limits enforced.
-	// Default: false (fail closed)
-	FailOpen bool
 }
 
 // DefaultConfig is the default configuration for Store.
 var DefaultConfig = Config{
-	Algorithm: zratelimit.TokenBucket,
-	Window:    time.Minute,
-	Rate:      100,
 	KeyPrefix: "ratelimit:",
-	FailOpen:  false,
 }
 
 // Store implements ratelimit.Store using Redis for distributed
-// rate limiting across multiple server instances.
+// rate limiting across multiple server instances. Limits are taken from each
+// request, so one store can serve middleware instances with different rates,
+// windows, and algorithms.
 type Store struct {
 	client       Client
-	window       time.Duration
-	rate         int
-	algorithm    zratelimit.Algorithm
 	keyPrefix    string
-	failOpen     bool
 	memberPrefix string
 	seq          atomic.Uint64
 }
+
+var _ zratelimit.Store = (*Store)(nil)
 
 // New creates a new Redis-backed rate limit store.
 // This allows rate limiting to work across multiple server instances.
@@ -185,20 +162,8 @@ func New(client Client, cfg ...Config) *Store {
 	c := DefaultConfig
 	if len(cfg) > 0 {
 		userCfg := cfg[0]
-		if userCfg.Algorithm != "" {
-			c.Algorithm = userCfg.Algorithm
-		}
-		if userCfg.Window != 0 {
-			c.Window = userCfg.Window
-		}
-		if userCfg.Rate != 0 {
-			c.Rate = userCfg.Rate
-		}
 		if userCfg.KeyPrefix != "" {
 			c.KeyPrefix = userCfg.KeyPrefix
-		}
-		if userCfg.FailOpen {
-			c.FailOpen = true
 		}
 	}
 
@@ -209,119 +174,141 @@ func New(client Client, cfg ...Config) *Store {
 
 	return &Store{
 		client:       client,
-		window:       c.Window,
-		rate:         c.Rate,
-		algorithm:    c.Algorithm,
 		keyPrefix:    c.KeyPrefix,
-		failOpen:     c.FailOpen,
 		memberPrefix: hex.EncodeToString(prefixBytes[:]),
 	}
 }
 
 // CheckAndRecord implements the Store interface using Redis.
-// Dispatches to the appropriate algorithm implementation.
-func (s *Store) CheckAndRecord(ctx context.Context, key string, now time.Time) (bool, int, time.Time) {
-	switch s.algorithm {
-	case zratelimit.TokenBucket:
-		return s.checkTokenBucket(ctx, key, now)
+// Dispatches to the algorithm in the request's Limit. A Redis failure or an
+// unexpected script result is returned as an error; the ratelimit middleware
+// applies its own FailOpen policy.
+func (s *Store) CheckAndRecord(ctx context.Context, req zratelimit.CheckRequest) (zratelimit.CheckResult, error) {
+	if req.Limit.Rate <= 0 {
+		return zratelimit.CheckResult{}, fmt.Errorf("ratelimit/redis: invalid rate %d", req.Limit.Rate)
+	}
+	if req.Limit.Window <= 0 {
+		return zratelimit.CheckResult{}, fmt.Errorf("ratelimit/redis: invalid window %v", req.Limit.Window)
+	}
+
+	switch req.Limit.Algorithm {
+	case "", zratelimit.TokenBucket:
+		return s.checkTokenBucket(ctx, req)
 	case zratelimit.FixedWindow:
-		return s.checkFixedWindow(ctx, key, now)
+		return s.checkFixedWindow(ctx, req)
 	case zratelimit.SlidingWindow:
-		return s.checkSlidingWindow(ctx, key, now)
+		return s.checkSlidingWindow(ctx, req)
 	default:
-		return s.checkTokenBucket(ctx, key, now)
+		return zratelimit.CheckResult{}, fmt.Errorf(
+			"ratelimit/redis: unsupported algorithm %q", req.Limit.Algorithm,
+		)
 	}
 }
 
-// failureResult applies the configured failure policy. The stored quota is
-// unknown, so the result reports no remaining requests and a reset one window
-// away. Fail-open admits the request; fail-closed denies it.
-func (s *Store) failureResult(now time.Time) (bool, int, time.Time) {
-	return s.failOpen, 0, now.Add(s.window)
+// scriptValues converts a Lua script result to its integer fields. Scripts
+// must return the documented number of integer values.
+func scriptValues(result any, want int) ([]int64, error) {
+	values, ok := result.([]any)
+	if !ok {
+		return nil, fmt.Errorf("ratelimit/redis: script returned %T, want %d values", result, want)
+	}
+	if len(values) != want {
+		return nil, fmt.Errorf("ratelimit/redis: script returned %d values, want %d", len(values), want)
+	}
+	out := make([]int64, len(values))
+	for i, value := range values {
+		n, ok := value.(int64)
+		if !ok {
+			return nil, fmt.Errorf("ratelimit/redis: script value %d is %T, want int64", i, value)
+		}
+		out[i] = n
+	}
+	return out, nil
 }
 
 // checkTokenBucket implements the token bucket algorithm using a Lua script
 // for atomic operations. Supports burst by accumulating unused tokens.
-func (s *Store) checkTokenBucket(ctx context.Context, key string, now time.Time) (bool, int, time.Time) {
-	redisKey := s.keyPrefix + "tb:" + key
-	capacity := float64(s.rate)
-	refillRate := capacity / s.window.Seconds() // tokens per second
+func (s *Store) checkTokenBucket(ctx context.Context, req zratelimit.CheckRequest) (zratelimit.CheckResult, error) {
+	redisKey := s.keyPrefix + "tb:" + req.Key
+	capacity := float64(req.Limit.Rate)
+	refillRate := capacity / req.Limit.Window.Seconds() // tokens per second
 
-	result, err := s.client.Eval(ctx, tokenBucketScript, []string{redisKey}, capacity, refillRate, now.UnixMilli()).Result()
+	result, err := s.client.Eval(ctx, tokenBucketScript, []string{redisKey}, capacity, refillRate, req.Now.UnixMilli()).Result()
 	if err != nil {
-		return s.failureResult(now)
+		return zratelimit.CheckResult{}, fmt.Errorf("ratelimit/redis: token bucket check: %w", err)
+	}
+	values, err := scriptValues(result, 3)
+	if err != nil {
+		return zratelimit.CheckResult{}, err
 	}
 
-	values, ok := result.([]interface{})
-	if !ok || len(values) != 3 {
-		return s.failureResult(now)
-	}
-
-	allowed := values[0].(int64) == 1
-	remaining := int(values[1].(int64))
-	resetTime := time.UnixMilli(values[2].(int64))
-
-	return allowed, remaining, resetTime
+	return zratelimit.CheckResult{
+		Allowed:   values[0] == 1,
+		Remaining: int(values[1]),
+		Reset:     time.UnixMilli(values[2]),
+	}, nil
 }
 
 // checkFixedWindow implements the fixed window counter algorithm.
 // Uses INCR with EXPIRE for atomic counter operations.
-func (s *Store) checkFixedWindow(ctx context.Context, key string, now time.Time) (bool, int, time.Time) {
-	redisKey := s.keyPrefix + "fw:" + key
-	windowMs := s.window.Milliseconds()
+func (s *Store) checkFixedWindow(ctx context.Context, req zratelimit.CheckRequest) (zratelimit.CheckResult, error) {
+	redisKey := s.keyPrefix + "fw:" + req.Key
+	windowMs := req.Limit.Window.Milliseconds()
 
 	result, err := s.client.Eval(ctx, fixedWindowScript, []string{redisKey}, windowMs).Result()
 	if err != nil {
-		return s.failureResult(now)
+		return zratelimit.CheckResult{}, fmt.Errorf("ratelimit/redis: fixed window check: %w", err)
+	}
+	values, err := scriptValues(result, 2)
+	if err != nil {
+		return zratelimit.CheckResult{}, err
 	}
 
-	values, ok := result.([]interface{})
-	if !ok || len(values) != 2 {
-		return s.failureResult(now)
-	}
-
-	count := values[0].(int64)
-	ttlMs := values[1].(int64)
-	resetTime := now.Add(time.Duration(ttlMs) * time.Millisecond)
+	count := values[0]
+	ttlMs := values[1]
+	resetTime := req.Now.Add(time.Duration(ttlMs) * time.Millisecond)
 	if ttlMs <= 0 {
-		resetTime = now.Add(s.window)
+		resetTime = req.Now.Add(req.Limit.Window)
 	}
 
-	if int(count) > s.rate {
-		return false, 0, resetTime
+	if count > int64(req.Limit.Rate) {
+		return zratelimit.CheckResult{Allowed: false, Remaining: 0, Reset: resetTime}, nil
 	}
 
-	return true, s.rate - int(count), resetTime
+	return zratelimit.CheckResult{
+		Allowed:   true,
+		Remaining: req.Limit.Rate - int(count),
+		Reset:     resetTime,
+	}, nil
 }
 
 // checkSlidingWindow implements the sliding window algorithm using Redis sorted sets.
 // Tracks individual request timestamps for precise rate limiting.
-func (s *Store) checkSlidingWindow(ctx context.Context, key string, now time.Time) (bool, int, time.Time) {
-	windowStart := now.Add(-s.window)
-	redisKey := s.keyPrefix + "sw:" + key
-	member := fmt.Sprintf("%s:%d:%d", s.memberPrefix, now.UnixNano(), s.seq.Add(1))
+func (s *Store) checkSlidingWindow(ctx context.Context, req zratelimit.CheckRequest) (zratelimit.CheckResult, error) {
+	windowStart := req.Now.Add(-req.Limit.Window)
+	redisKey := s.keyPrefix + "sw:" + req.Key
+	member := fmt.Sprintf("%s:%d:%d", s.memberPrefix, req.Now.UnixNano(), s.seq.Add(1))
 
 	result, err := s.client.Eval(ctx, slidingWindowScript, []string{redisKey},
-		now.UnixMilli(),
+		req.Now.UnixMilli(),
 		windowStart.UnixMilli(),
-		s.rate,
-		s.window.Milliseconds(),
+		req.Limit.Rate,
+		req.Limit.Window.Milliseconds(),
 		member,
 	).Result()
 	if err != nil {
-		return s.failureResult(now)
+		return zratelimit.CheckResult{}, fmt.Errorf("ratelimit/redis: sliding window check: %w", err)
+	}
+	values, err := scriptValues(result, 3)
+	if err != nil {
+		return zratelimit.CheckResult{}, err
 	}
 
-	values, ok := result.([]interface{})
-	if !ok || len(values) != 3 {
-		return s.failureResult(now)
-	}
-
-	allowed := values[0].(int64) == 1
-	remaining := int(values[1].(int64))
-	resetTime := time.UnixMilli(values[2].(int64))
-
-	return allowed, remaining, resetTime
+	return zratelimit.CheckResult{
+		Allowed:   values[0] == 1,
+		Remaining: int(values[1]),
+		Reset:     time.UnixMilli(values[2]),
+	}, nil
 }
 
 // Close closes the Redis connection.
