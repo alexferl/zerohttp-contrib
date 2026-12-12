@@ -19,6 +19,7 @@ type StreamClient interface {
 	XAdd(ctx context.Context, a *redis.XAddArgs) *redis.StringCmd
 	XRange(ctx context.Context, stream, start, stop string) *redis.XMessageSliceCmd
 	XRangeN(ctx context.Context, stream, start, stop string, count int64) *redis.XMessageSliceCmd
+	XRevRangeN(ctx context.Context, stream, start, stop string, count int64) *redis.XMessageSliceCmd
 }
 
 var (
@@ -155,6 +156,17 @@ type Replayer struct {
 
 var _ zsse.Replayer = (*Replayer)(nil)
 
+// TopicReplayer is implemented by replayers scoped to a single topic.
+// Broadcaster.WithReplay uses it to reject a configuration where replay and
+// live delivery would disagree about which events a connection receives.
+type TopicReplayer interface {
+	// ReplayTopic returns the topic the replayer is scoped to, or "" when it
+	// replays every entry in the stream.
+	ReplayTopic() string
+}
+
+var _ TopicReplayer = (*Replayer)(nil)
+
 const (
 	eventField = "event"
 	topicField = "topic"
@@ -257,11 +269,14 @@ func (r *Replayer) Store(event zsse.Event) zsse.Event {
 	return event
 }
 
-// Replay sends every event after afterID to send in stream order. An empty or
-// invalid afterID replays from the beginning of the stream; an invalid ID is
-// also reported through OnError. When Topic is configured, entries tagged with
-// another topic are skipped. Stream history is read in bounded pages so a
-// reconnect does not load the whole retained stream into memory at once.
+// Replay sends every event after afterID to send in stream order, up to the
+// newest entry present when Replay starts. Events appended while Replay runs
+// are not chased: a busy stream would otherwise keep moving the end of the
+// replay and delay live delivery indefinitely. An empty or invalid afterID
+// replays from the beginning of the stream; an invalid ID is also reported
+// through OnError. When Topic is configured, entries tagged with another topic
+// are skipped. Stream history is read in bounded pages so a reconnect does not
+// load the whole retained stream into memory at once.
 func (r *Replayer) Replay(afterID string, send func(zsse.Event) error) (int, error) {
 	start := "-"
 	firstPage := true
@@ -278,10 +293,18 @@ func (r *Replayer) Replay(afterID string, send func(zsse.Event) error) (int, err
 		}
 	}
 
+	tail, err := r.replayTail()
+	if err != nil {
+		return 0, err
+	}
+	if tail == "" {
+		return 0, nil
+	}
+
 	count := 0
 	for {
 		ctx, cancel := r.operationContext()
-		messages, err := r.client.XRangeN(ctx, r.key, start, "+", replayPageSize).Result()
+		messages, err := r.client.XRangeN(ctx, r.key, start, tail, replayPageSize).Result()
 		cancel()
 		if err != nil {
 			r.incReplayErrors()
@@ -338,13 +361,36 @@ func (r *Replayer) Replay(afterID string, send func(zsse.Event) error) (int, err
 			r.incReplayed()
 		}
 
-		if len(messages) < replayPageSize {
+		if len(messages) < replayPageSize || messages[len(messages)-1].ID == tail {
 			break
 		}
 		start = messages[len(messages)-1].ID
 		firstPage = false
 	}
 	return count, nil
+}
+
+// replayTail returns the ID of the newest retained stream entry, or "" when
+// the stream is empty. Replay uses it as a fixed end so concurrent XADDs
+// cannot extend the replay.
+func (r *Replayer) replayTail() (string, error) {
+	ctx, cancel := r.operationContext()
+	defer cancel()
+
+	messages, err := r.client.XRevRangeN(ctx, r.key, "+", "-", 1).Result()
+	if err != nil {
+		r.incReplayErrors()
+		return "", fmt.Errorf("sse/redis: replay tail: %w", err)
+	}
+	if len(messages) == 0 {
+		return "", nil
+	}
+	return messages[0].ID, nil
+}
+
+// ReplayTopic returns the topic from ReplayerConfig.Topic.
+func (r *Replayer) ReplayTopic() string {
+	return r.topic
 }
 
 // Stats returns a snapshot of the replayer's counters.

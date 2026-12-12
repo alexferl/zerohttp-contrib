@@ -1,11 +1,14 @@
 package websocket
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/gorilla/websocket"
 	zwebsocket "go.zerohttp.dev/zerohttp/v2/extensions/websocket"
@@ -58,11 +61,11 @@ func TestUpgrader_Upgrade(t *testing.T) {
 		defer func() { _ = conn.Close() }()
 
 		// Echo back
-		msgType, msg, err := conn.ReadMessage()
+		msgType, msg, err := conn.ReadMessage(r.Context())
 		if err != nil {
 			return
 		}
-		_ = conn.WriteMessage(msgType, msg)
+		_ = conn.WriteMessage(r.Context(), msgType, msg)
 	}))
 	defer srv.Close()
 
@@ -125,11 +128,11 @@ func TestConn_ReadWrite(t *testing.T) {
 		defer func() { _ = conn.Close() }()
 
 		// Echo
-		msgType, msg, err := conn.ReadMessage()
+		msgType, msg, err := conn.ReadMessage(r.Context())
 		if err != nil {
 			return
 		}
-		_ = conn.WriteMessage(msgType, msg)
+		_ = conn.WriteMessage(r.Context(), msgType, msg)
 	}))
 	defer srv.Close()
 
@@ -213,4 +216,116 @@ func TestConn_Close(t *testing.T) {
 
 	wg.Wait()
 	zhtest.AssertTrue(t, closeCalled)
+}
+
+// dialTestServer upgrades the request and runs handle before closing the
+// connection. It returns the server and the connected client.
+func dialTestServer(t *testing.T, handle func(*Conn, *http.Request)) (*httptest.Server, *websocket.Conn) {
+	t.Helper()
+	upgrader := &websocket.Upgrader{
+		CheckOrigin: func(*http.Request) bool { return true },
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gorillaConn, err := upgrader.Upgrade(w, r, nil)
+		zhtest.AssertNoError(t, err)
+
+		conn := &Conn{conn: gorillaConn}
+		defer func() { _ = conn.Close() }()
+		handle(conn, r)
+	}))
+	t.Cleanup(srv.Close)
+
+	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http")
+	ws, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	zhtest.AssertNoError(t, err)
+	t.Cleanup(func() { _ = ws.Close() })
+	return srv, ws
+}
+
+func TestConn_ReadMessage_CanceledContext(t *testing.T) {
+	result := make(chan error, 1)
+	dialTestServer(t, func(conn *Conn, r *http.Request) {
+		ctx, cancel := context.WithCancel(r.Context())
+		go func() {
+			time.Sleep(20 * time.Millisecond)
+			cancel()
+		}()
+		_, _, err := conn.ReadMessage(ctx)
+		result <- err
+	})
+
+	select {
+	case err := <-result:
+		zhtest.AssertErrorIs(t, err, context.Canceled)
+	case <-time.After(2 * time.Second):
+		zhtest.AssertFail(t, "ReadMessage did not return after context cancellation")
+	}
+}
+
+func TestConn_ReadMessage_Deadline(t *testing.T) {
+	result := make(chan error, 1)
+	dialTestServer(t, func(conn *Conn, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Millisecond)
+		defer cancel()
+		_, _, err := conn.ReadMessage(ctx)
+		result <- err
+	})
+
+	select {
+	case err := <-result:
+		zhtest.AssertErrorIs(t, err, context.DeadlineExceeded)
+	case <-time.After(2 * time.Second):
+		zhtest.AssertFail(t, "ReadMessage did not return after its deadline")
+	}
+}
+
+func TestConn_WriteMessage_Context(t *testing.T) {
+	type writeResult struct {
+		deadlineErr error
+		canceledErr error
+	}
+	result := make(chan writeResult, 1)
+	dialTestServer(t, func(conn *Conn, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), time.Second)
+		defer cancel()
+		deadlineErr := conn.WriteMessage(ctx, zwebsocket.TextMessage, []byte("ok"))
+
+		canceled, cancelNow := context.WithCancel(r.Context())
+		cancelNow()
+		canceledErr := conn.WriteMessage(canceled, zwebsocket.TextMessage, []byte("no"))
+
+		result <- writeResult{deadlineErr: deadlineErr, canceledErr: canceledErr}
+	})
+
+	select {
+	case got := <-result:
+		zhtest.AssertNoError(t, got.deadlineErr)
+		zhtest.AssertErrorIs(t, got.canceledErr, context.Canceled)
+	case <-time.After(2 * time.Second):
+		zhtest.AssertFail(t, "WriteMessage did not return")
+	}
+}
+
+func TestConn_ReadMessage_TranslatesCloseError(t *testing.T) {
+	result := make(chan error, 1)
+	_, ws := dialTestServer(t, func(conn *Conn, r *http.Request) {
+		_, _, err := conn.ReadMessage(r.Context())
+		result <- err
+	})
+
+	zhtest.AssertNoError(t, ws.WriteMessage(
+		websocket.CloseMessage,
+		websocket.FormatCloseMessage(websocket.CloseGoingAway, "bye"),
+	))
+
+	select {
+	case err := <-result:
+		zhtest.AssertTrue(t, zwebsocket.IsCloseError(err, zwebsocket.CloseGoingAway))
+		var closeErr *zwebsocket.CloseError
+		zhtest.AssertTrue(t, errors.As(err, &closeErr))
+		zhtest.AssertEqual(t, zwebsocket.CloseGoingAway, closeErr.Code)
+		zhtest.AssertEqual(t, "bye", closeErr.Reason)
+	case <-time.After(2 * time.Second):
+		zhtest.AssertFail(t, "ReadMessage did not return the close error")
+	}
 }

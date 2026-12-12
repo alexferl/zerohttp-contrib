@@ -24,13 +24,18 @@
 // events after its Last-Event-ID. Pub/Sub is lossy, so store an event before
 // broadcasting it when replay is required. Broadcaster.WithReplay subscribes
 // before replaying, buffers live events during catch-up within configured
-// global and per-connection limits, and skips IDs that were already replayed.
-// Redis stream IDs are deduplicated by high-water mark; other replay IDs use a
-// bounded recent window whose size is set by MaxReplayDedupIDs. An invalid
+// global and per-connection limits, and skips IDs that were already replayed,
+// including when they arrive through Pub/Sub after replay finishes. Redis
+// stream IDs are deduplicated by high-water mark; other replay IDs use a
+// bounded recent window whose size is set by MaxReplayDedupIDs. Replay ends at
+// the newest stream entry present when it starts, so events appended during
+// replay are delivered live instead of extending catch-up. An invalid
 // Last-Event-ID replays from the beginning
 // and is reported through OnError. ReplayerConfig.Topic tags stored
 // events and filters Replay, so multiple topic-scoped replayers can share one
-// stream. Stream operations are bounded by OperationTimeout, replay history is
+// stream; WithReplay rejects a topic-scoped replayer whose topic is not one of
+// the live subscription topics. Stream operations are bounded by
+// OperationTimeout, replay history is
 // read in bounded pages, and oversized
 // events are rejected at Store time and skipped during Replay. When
 // WriteTimeout is positive, the ResponseWriter must support write deadlines;

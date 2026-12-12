@@ -2,8 +2,10 @@ package sse
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -182,6 +184,11 @@ func (blockingStreamClient) XRange(ctx context.Context, _, _, _ string) *redis.X
 }
 
 func (blockingStreamClient) XRangeN(ctx context.Context, _, _, _ string, _ int64) *redis.XMessageSliceCmd {
+	<-ctx.Done()
+	return redis.NewXMessageSliceCmdResult(nil, ctx.Err())
+}
+
+func (blockingStreamClient) XRevRangeN(ctx context.Context, _, _, _ string, _ int64) *redis.XMessageSliceCmd {
 	<-ctx.Done()
 	return redis.NewXMessageSliceCmdResult(nil, ctx.Err())
 }
@@ -521,5 +528,72 @@ func TestReplayer_ReplaySkipsMalformedEntries(t *testing.T) {
 	}
 	if stored.ID == "" {
 		t.Fatal("valid event has no ID")
+	}
+}
+
+// appendDuringRangeClient appends one event after Replay captured the stream
+// tail but before the first page is fetched.
+type appendDuringRangeClient struct {
+	StreamClient
+	once      sync.Once
+	appended  string
+	appendErr error
+}
+
+func (c *appendDuringRangeClient) XRangeN(ctx context.Context, stream, start, stop string, count int64) *redis.XMessageSliceCmd {
+	c.once.Do(func() {
+		payload, err := json.Marshal(zsse.Event{Data: []byte("during")})
+		if err != nil {
+			c.appendErr = err
+			return
+		}
+		c.appended, c.appendErr = c.StreamClient.XAdd(context.Background(), &redis.XAddArgs{
+			Stream: stream,
+			Values: map[string]any{eventField: payload, topicField: ""},
+		}).Result()
+	})
+	return c.StreamClient.XRangeN(ctx, stream, start, stop, count)
+}
+
+func TestReplayer_ReplayStopsAtSnapshotTail(t *testing.T) {
+	mr := miniredis.RunT(t)
+	client := &appendDuringRangeClient{StreamClient: newTestRedisClient(t, mr.Addr())}
+	r := NewReplayer(client, ReplayerConfig{StreamKey: "snapshot"})
+
+	r.Store(zsse.Event{Data: []byte("first")})
+	r.Store(zsse.Event{Data: []byte("second")})
+
+	var got []string
+	count, err := r.Replay("", func(event zsse.Event) error {
+		got = append(got, string(event.Data))
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("Replay: %v", err)
+	}
+	if client.appendErr != nil {
+		t.Fatalf("append during range: %v", client.appendErr)
+	}
+	if client.appended == "" {
+		t.Fatal("test did not append an event during the first page")
+	}
+	if strings.Join(got, ",") != "first,second" {
+		t.Fatalf("replayed %v, want [first second]: the event appended during replay must not be chased", got)
+	}
+	if count != 2 {
+		t.Fatalf("count = %d, want 2", count)
+	}
+
+	// The appended event is retained for later replays.
+	got = got[:0]
+	count, err = r.Replay("", func(event zsse.Event) error {
+		got = append(got, string(event.Data))
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("Replay after append: %v", err)
+	}
+	if count != 3 || strings.Join(got, ",") != "first,second,during" {
+		t.Fatalf("second replay = %v (count %d), want [first second during]", got, count)
 	}
 }
